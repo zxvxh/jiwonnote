@@ -17,7 +17,7 @@ window.createOpportunityExplorer = function(React) {
     const seen=new Set(rows.map(r=>r.url));
     return rows.concat(old.filter(n=>!seen.has(n[3])).map(([tag,title,org,url,due])=>({title,org,url,due,kind:'공모전',tags:[tag],until:Date.parse(due+'T23:59:59+09:00')})))
   }
-  return function Explorer({archive,experience,add,Match}){
+  return function Explorer({archive,experience,add,Match,compact=false}){
     const [feed,setFeed]=React.useState(window.jiwonSeed);
     const [query,setQuery]=React.useState(''),[kind,setKind]=React.useState('전체'),[field,setField]=React.useState('전체'),[period,setPeriod]=React.useState('접수 가능'),[limit,setLimit]=React.useState(24);
     React.useEffect(()=>{const controller=new AbortController();fetch('https://raw.githubusercontent.com/zxvxh/jiwonnote/main/opportunities.json',{cache:'no-cache',signal:controller.signal}).then(r=>{if(!r.ok)throw Error();return r.json()}).then(v=>{if(v.items?.length&&v.updated>=feed.updated)setFeed(v)}).catch(()=>{});return()=>controller.abort()},[]);
@@ -30,6 +30,14 @@ window.createOpportunityExplorer = function(React) {
       const matched=keys.filter(k=>experience.toLowerCase().includes(k.toLowerCase()));
       const goals={인턴:'맡고 싶은 직무와 연결되는 프로젝트에서 본인이 한 일을 정리하세요.',채용:'자격 요건과 전형 일정을 확인하고 직무별 경험을 골라 보세요.',공모전:'참가 자격, 팀 구성, 제출 양식을 원문에서 확인하세요.',교육:'수강 대상과 교육 일정이 학기 계획에 맞는지 확인하세요.',대외활동:'활동 기간과 필수 참석일을 확인하세요.',동아리:'모집 대상과 활동 지역, 정기 모임 일정을 확인하세요.'};
       return h('article',{className:'op-card',key:r.url},h('small',null,r.kind+' · '+r.org),h('h3',null,r.title),h('div',{className:'op-tags'},r.tags.slice(0,4).join(' · ')),h('p',null,h('b',null,open(r)?'접수 가능':'접수 종료'),'　마감 ',h('time',{dateTime:r.due},r.due)),old?h(Match,{kind:old[0],experience}):h('div',{className:'match'},h('strong',null,'경험 매칭률 '+(experience.trim()&&keys.length?Math.round(100*matched.length/keys.length)+'%':'—')),h('small',null,matched.length?'일치 키워드 · '+matched.join(', '):experience.trim()?'일치하는 직무 키워드가 아직 없어요.':'내 자료에 경험을 저장하면 비교할 수 있어요.'),h('p',null,'핵심 준비 포인트 · '+(goals[r.kind]||goals.채용))),h('div',{className:'op-actions'},h('a',{href:r.url,target:'_blank',rel:'noreferrer'},'공고 원문'),h('button',{className:'action',onClick:()=>add(r)},'내 지원에 추가')))
+    }
+    if(compact){
+      const ranked=all.filter(open).map(row=>{
+        const tokens=[...new Set([...Object.keys(fields).flatMap(f=>hits(row,f)),...row.tags])];
+        const score=tokens.filter(k=>k&&experience.toLowerCase().includes(k.toLowerCase())).length;
+        return {row,score}
+      }).filter(x=>x.score>0).sort((a,b)=>b.score-a.score||a.row.until-b.row.until).slice(0,3);
+      return ranked.length?h('div',{className:'op-grid'},ranked.map(x=>card(x.row))):h('p',null,'일치하는 모집 공고가 아직 없어요. 전체 공고에서 관심 직무를 검색해 보세요.')
     }
     return h('div',null,h('article',null,h('h2',null,'전국 대학생·취준생 공고'),h('p',null,'접수 가능 '+all.filter(open).length+'건 · 전체 '+all.length+'건 · 수집 '+feed.updated.slice(0,16).replace('T',' ')+' KST'),h('input',{'aria-label':'공고 검색',placeholder:'기업, 기관, 직무 또는 공고명 검색',value:query,onChange:e=>{setQuery(e.target.value);setLimit(24)}}),h('div',{className:'op-filters'},filter('기회 유형',kind,setKind,['전체','인턴','채용','공모전','대외활동','교육','동아리']),filter('관심 분야',field,setField,['전체',...Object.keys(fields)]),filter('접수 상태',period,setPeriod,['접수 가능','접수 종료','전체']))),h('h2',null,'검색 결과 '+shown.length+'건'),h('div',{className:'op-grid'},shown.slice(0,limit).map(card)),shown.length===0&&h('p',null,'선택한 조건에 맞는 공고가 없어요. 분야나 유형을 전체로 바꿔 보세요.'),shown.length>limit&&h('button',{onClick:()=>setLimit(limit+24)},'공고 더 보기'))
   }
