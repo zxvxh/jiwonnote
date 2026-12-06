@@ -24,6 +24,7 @@ jobs:
           for i in {1..20}; do curl -fsS http://127.0.0.1:4173/ >/dev/null && exit 0; sleep 1; done
           exit 1
       - run: node qa/data-integrity.cjs
+      - run: node qa/public-notice-cache.cjs
       - run: node qa/document-files.cjs
       - run: node qa/review-smoke.cjs
       - uses: actions/upload-artifact@v4
