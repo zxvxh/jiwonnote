@@ -39,12 +39,16 @@ function parseNotice(raw){
  const lines=raw.replace(new RegExp("("+labels+")\\s*[:：]\\s*","gi"),"\n$1: ").trim().split(/\n/).map(x=>x.trim());
  const pick=(pattern)=>lines.find(line=>new RegExp("^(?:"+pattern+")\\s*:").test(line))?.split(/:\s*/).slice(1).join(":").trim();
  const result=eg(raw);
+ const headline=lines.find(Boolean)||"";
+ const pair=headline.match(/^([^:：|｜]{2,50})\s*[|｜]\s*(.{2,})$/);
+ if(pair){result.org=pair[1].trim();result.title=pair[2].trim()}
  const org=pick("기관명|기업명|회사명|기관|주최|주관"),title=pick("지원명|공고명|공모전명|채용명|제목|모집명")||pick("직무명?");
  if(org)result.org=org;if(title)result.title=title;
  delete result.due;
  const deadlineIndex=lines.findIndex(x=>/접수\s*마감|지원\s*마감|마감|접수\s*기간|신청\s*기간|모집\s*기간/.test(x));
  const line=deadlineIndex>=0?lines[deadlineIndex]+(!/20\d\d/.test(lines[deadlineIndex])?" "+(lines[deadlineIndex+1]||""):""):lines.find(x=>/20\d\d.+까지/.test(x));
- const found=line&&[...line.matchAll(/(20\d{2})\s*[-./년]\s*(\d{1,2})\s*[-./월]\s*(\d{1,2})(?:일)?(?:\s*(?:\([^)]{1,4}\))?\s*(오전|오후)?\s*(\d{1,2})(?::|시)\s*(\d{2})?)?/g)].at(-1);
+ let found=line&&[...line.matchAll(/(20\d{2})\s*[-./년]\s*(\d{1,2})\s*[-./월]\s*(\d{1,2})(?:일)?(?:\s*(?:\([^)]{1,4}\))?\s*(오전|오후)?\s*(\d{1,2})(?::|시)\s*(\d{2})?)?/g)].at(-1);
+ if(found){const rest=line.slice(found.index+found[0].length);const end=rest.match(/^\s*(?:~|～|–|—|-)\s*(\d{1,2})\s*[-./월]\s*(\d{1,2})(?:일)?(?:\s*(?:\([^)]{1,4}\))?\s*(오전|오후)?\s*(\d{1,2})(?::|시)\s*(\d{2})?)?/);if(end){const year=+found[1]+(+end[1]<+found[2]?1:0);found=[found[0]+end[0],String(year),...end.slice(1)]}}
  if(found){const [,y,m,d,period,h,min]=found;const date=new Date(Date.UTC(+y,+m-1,+d));
  if(date.getUTCMonth()===+m-1&&date.getUTCDate()===+d){result.due=date.toISOString().slice(0,10);result.dueTime="";
  if(h!=null&&+h<24&&+(min||0)<60&&(!period||(+h>=1&&+h<=12)))result.dueTime=String(period?(+h%12)+(period==="오후"?12:0):+h).padStart(2,"0")+":"+String(min||0).padStart(2,"0")}}
