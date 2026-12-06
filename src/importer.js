@@ -7,21 +7,34 @@ async function recognize(image){
  const worker=await window.Tesseract.createWorker('kor+eng',1,{workerPath:tess+'worker.min.js',corePath:'https://cdn.jsdelivr.net/npm/tesseract.js-core@5.1.0',langPath:'https://tessdata.projectnaptha.com/4.0.0'});
  try{return (await worker.recognize(image)).data.text}finally{await worker.terminate()}
 }
+function decodeLocalText(bytes){const b=new Uint8Array(bytes);if(b[0]===255&&b[1]===254)return new TextDecoder("utf-16le").decode(b);if(b[0]===254&&b[1]===255)return new TextDecoder("utf-16be").decode(b);try{return new TextDecoder("utf-8",{fatal:true}).decode(b)}catch{return new TextDecoder("euc-kr").decode(b)}}
+function extractOfficeXml(xml){
+ const doc=new DOMParser().parseFromString(xml,"application/xml");if(doc.getElementsByTagName("parsererror").length)throw Error("문서 내부 XML을 읽을 수 없어요.");
+ const out=[];const paragraph=p=>{let result="";function visit(n){if(n!==p&&["p","tbl","tr","tc"].includes(n.localName))return;if(n.localName==="t"){result+=n.textContent;return}if(["tab","br","lineBreak"].includes(n.localName)){result+=" ";return}for(const child of n.children||[])visit(child)}visit(p);return result.trim()};
+ function walk(node){if(node.localName==="tr"){const cells=[...node.children].filter(x=>x.localName==="tc");if(cells.length){const row=cells.map(c=>[...c.getElementsByTagNameNS("*","p")].map(paragraph).filter(Boolean).join(" "));if(row.some(Boolean))out.push(row.join("\t"));return}}if(node.localName==="p"){const t=paragraph(node);if(t)out.push(t)}for(const child of node.children||[])walk(child)}
+ walk(doc.documentElement);return out.join("\n");
+}
+function pdfLayoutText(items){
+ const rows=[];for(const item of items){if(!item.str?.trim())continue;const y=Number(item.transform?.[5]),x=Number(item.transform?.[4]),h=Math.abs(Number(item.height||item.transform?.[3]||10));if(!Number.isFinite(y)||!Number.isFinite(x))continue;let row=rows.find(r=>Math.abs(r.y-y)<=Math.max(2,Math.min(5,h*.32)));if(!row){row={y,parts:[]};rows.push(row)}row.parts.push({x,text:item.str,width:Number(item.width)||0})}
+ if(!rows.length)return items.map(x=>(x.str||"")+(x.hasEOL?"\n":" ")).join("");
+ return rows.sort((a,b)=>b.y-a.y).map(row=>{let end=null;return row.parts.sort((a,b)=>a.x-b.x).map(v=>{const gap=end===null?"":v.x-end>22?"\t":v.x-end>1?" ":"";end=v.x+v.width;return gap+v.text}).join("")}).join("\n");
+}
+function htmlMailText(html){const d=new DOMParser().parseFromString(html||"","text/html");d.querySelectorAll("script,style,head,blockquote").forEach(n=>n.remove());d.querySelectorAll("br,p,div,li,tr").forEach(n=>n.append("\n"));d.querySelectorAll("td,th").forEach(n=>n.append("\t"));return d.body.textContent}
 async function fileText(file){
  if(file.size>25*1024*1024)throw Error('25MB 이하 파일을 선택해 주세요.');
  const ext=file.name.split('.').pop().toLowerCase();
  if(file.type.startsWith('image/')||/^(png|jpe?g|webp)$/.test(ext))return recognize(file);
- if(ext==='txt')return file.text();
- if(ext==='eml'){const m=await new PostalMime().parse(await file.arrayBuffer());return [m.subject,m.text||new DOMParser().parseFromString(m.html||'','text/html').body.textContent].filter(Boolean).join('\n')}
+ if(ext==='txt')return decodeLocalText(await file.arrayBuffer());if(ext==='hwp')throw Error('HWP 파일은 HWPX 또는 PDF로 저장한 후 올려 주세요.');
+ if(ext==='eml'){const m=await new PostalMime().parse(await file.arrayBuffer());return [m.subject,m.text||htmlMailText(m.html)].filter(Boolean).join('\n')}
  if(ext==='docx'||ext==='hwpx'){
   const entries=unzipSync(new Uint8Array(await file.arrayBuffer()),{filter:e=>/^(word\/document\.xml|Contents\/section\d+\.xml)$/i.test(e.name)&&e.originalSize<8e6});
-  return Object.keys(entries).sort((a,b)=>a.localeCompare(b,undefined,{numeric:true})).map(k=>{const doc=new DOMParser().parseFromString(strFromU8(entries[k]),'application/xml');return [...doc.getElementsByTagNameNS('*','p')].map(p=>[...p.getElementsByTagNameNS('*','t')].map(t=>t.textContent).join('')).join('\n')}).join('\n')
+  if(!Object.keys(entries).length)throw Error('읽을 수 있는 문서 본문이 없어요.');return Object.keys(entries).sort((a,b)=>a.localeCompare(b,undefined,{numeric:true})).map(k=>extractOfficeXml(strFromU8(entries[k]))).join('\n')
  }
  if(ext==='pdf'){
   const pdf=await import(pdfBase+'pdf.min.mjs');pdf.GlobalWorkerOptions.workerSrc=pdfBase+'pdf.worker.min.mjs';
   const doc=await pdf.getDocument({data:await file.arrayBuffer(),isEvalSupported:false,useSystemFonts:true}).promise;
-  try{const parts=[];for(let i=1;i<=Math.min(doc.numPages,12);i++){const page=await doc.getPage(i),content=await page.getTextContent();let text=content.items.map(x=>(x.str||'')+(x.hasEOL?'\n':' ')).join('');
-  if(text.trim().length<3&&i<=3){const view=page.getViewport({scale:1.6}),canvas=document.createElement('canvas');canvas.width=view.width;canvas.height=view.height;await page.render({canvasContext:canvas.getContext('2d'),viewport:view}).promise;text=await recognize(canvas)}parts.push(text)}return parts.join('\n')}finally{await doc.destroy()}
+  try{const parts=[];for(let i=1;i<=Math.min(doc.numPages,12);i++){const page=await doc.getPage(i),content=await page.getTextContent();let text=pdfLayoutText(content.items);
+  if(text.replace(/\s/g,'').length<12&&i<=3){const view=page.getViewport({scale:1.6}),canvas=document.createElement('canvas');canvas.width=view.width;canvas.height=view.height;await page.render({canvasContext:canvas.getContext('2d'),viewport:view}).promise;text=await recognize(canvas)}parts.push(text)}return parts.join('\n')}finally{await doc.destroy()}
  }
  throw Error('PDF, DOCX, HWPX, EML, TXT 또는 캡처 이미지로 가져올 수 있어요.')
 }
@@ -40,12 +53,13 @@ function details(raw,parse){
  for(let i=0;i<lines.length;i++){
   const marker=lines[i].match(/(?:([12])\s*차\s*(?:실무\s*|임원\s*)?면접|면접\s*([12])\s*차)/);if(!marker)continue;
   let fragment=lines[i];if(!/20\d\d|미정|추후|취소|별도/.test(fragment)&&lines[i+1]&&!/면접|마감/.test(lines[i+1]))fragment+=' '+lines[i+1];
-  if(/취소|추후|미정|별도 안내|예시|예정일 미확정/.test(fragment))continue;
+  if(/취소|추후|미정|별도\s*안내|예시|미확정|잠정|변경\s*가능|~|～/.test(fragment))continue;
   const when=schedule(fragment);if(when)fields[(marker[1]||marker[2])==='1'?'meeting':'second']=when
  }
  if(fields.meeting||fields.second)fields.stage='면접 예정';else if(/지원(?:서)?\s*(?:이|가)?\s*(?:접수|제출)\s*(?:되었|완료)|접수\s*완료/.test(raw))fields.stage='지원 완료';
  return fields
 }
+window.jiwonReadFile=fileText;window.jiwonParseDetails=details;
 window.makeImportPanel=function(React){
  const h=React.createElement;
  return function ImportPanel({apply,parse,entries,current,samples={},urlInput}){
@@ -54,12 +68,12 @@ window.makeImportPanel=function(React){
   const rev=React.useRef(0);React.useEffect(()=>()=>{rev.current++},[]);
   function fill(raw,filename=''){
    const parsed=parse(raw);const fields=details(raw,()=>({...parsed.fields}));
-   const candidates=entries.filter(e=>raw.includes(e.org)&&(raw.includes(e.title)||entries.filter(x=>x.org===e.org).length===1));
+   const candidates=entries.filter(e=>e.org&&e.title&&fields.org===e.org&&fields.title===e.title&&(!e.url||!fields.url||e.url===fields.url));
    const existing=entries.find(e=>e.id===target)||(target!=='new'&&candidates.length===1?candidates[0]:undefined);
    if(existing){choose(existing.id);delete fields.title;delete fields.org;if(!/마감|접수\s*기간/.test(raw))delete fields.due;
     if(['종료','취소','최종 합격'].includes(existing.stage)||(fields.stage==='지원 완료'&&['면접 예정','서류 합격'].includes(existing.stage)))delete fields.stage
    }
-   if(!existing&&!fields.title&&filename)fields.title=filename.replace(/\.[^.]+$/,'');
+   if(!existing&&!fields.title&&filename)say('파일명은 공고명으로 확정하지 않아요. 공고명을 직접 확인하세요.');
    apply(fields,existing);
    say([parsed.evidence,(existing?'기존 지원 「'+existing.title+'」에 연결했어요. ':'새 지원 초안을 채웠어요. ')+(fields.meeting||fields.second?'면접 일정은 저장하면 캘린더에 표시돼요. ':'')+'아래 내용을 확인하고 저장하세요.'].filter(Boolean).join(' / '))
   }
