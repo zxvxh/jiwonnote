@@ -7,7 +7,6 @@ import time
 import urllib.request
 import zipfile
 from pathlib import Path
-from playwright.sync_api import sync_playwright
 
 ROOT=Path(__file__).resolve().parents[1]
 def archive(name,xml):
@@ -19,6 +18,7 @@ def docx(text):
 def hwpx(text):
     return archive("Contents/section0.xml",'<hp:sec xmlns:hp="http://www.hancom.co.kr/hwpml/2011/paragraph"><hp:p><hp:run><hp:t>'+text+'</hp:t></hp:run></hp:p></hp:sec>')
 def run():
+    from playwright.sync_api import sync_playwright
     proc=subprocess.Popen([sys.executable,"server.py"],cwd=ROOT)
     try:
         for _ in range(40):
