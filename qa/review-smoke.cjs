@@ -1,0 +1,54 @@
+const { chromium } = require('playwright');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const url = process.env.QA_URL || 'http://127.0.0.1:4173/';
+(async () => {
+ const browser = await chromium.launch({headless:true});
+ fs.mkdirSync('qa-artifacts',{recursive:true});
+ try {
+ for (const [name,viewport] of [['desktop',{width:1440,height:900}],['mobile',{width:375,height:812}]]) {
+  const context = await browser.newContext({viewport,timezoneId:'Asia/Seoul',acceptDownloads:true});
+  const page = await context.newPage();
+  const errors=[];
+  page.on('pageerror',error=>errors.push(String(error)));
+  await page.goto(url,{waitUntil:'domcontentloaded'});
+  const quick=page.getByRole('textbox',{name:'빠른 공고 또는 메일 입력'});
+  await quick.waitFor();
+  const kpi=await page.locator('.summary-grid > div').first().locator('strong').innerText();
+  const count=await page.locator('.pipeline .panel-title small b').innerText();
+  assert.equal(parseInt(kpi),parseInt(count),'active count equals pipeline');
+  const width=await page.evaluate(()=>({scroll:document.documentElement.scrollWidth,client:document.documentElement.clientWidth}));
+  assert.ok(width.scroll<=width.client+1,JSON.stringify(width));
+  await page.screenshot({path:'qa-artifacts/'+name+'-today.png',fullPage:true});
+  await page.getByRole('button',{name:'샘플 비우고 내 기록 시작'}).click();
+  await page.getByText('내 데이터 모드',{exact:true}).waitFor();
+  await quick.fill('기업명: 가상 테스트 기업\n공고명: 데이터 분석 인턴\n접수 마감: 2027-01-09 18:00');
+  await page.getByRole('button',{name:'바로 분석',exact:true}).click();
+  await page.getByRole('button',{name:'내용 확인 후 기록 추가'}).click();
+  const drawer=page.getByRole('dialog',{name:'지원 기록 편집'});
+  await drawer.waitFor();
+  await drawer.getByRole('button',{name:'저장',exact:true}).click();
+  await page.getByRole('button',{name:'칸반 보드',exact:true}).waitFor();
+  await page.getByRole('button',{name:'리스트',exact:true}).click();
+  await page.locator('.jn-row').filter({hasText:'데이터 분석 인턴'}).first().waitFor();
+  await page.getByRole('button',{name:'칸반 보드',exact:true}).click();
+  await page.screenshot({path:'qa-artifacts/'+name+'-board.png',fullPage:true});
+  await page.getByText('데이터 백업 및 복원',{exact:true}).click();
+  const downloadPromise=page.waitForEvent('download');
+  await page.getByRole('button',{name:'JSON 전체 백업 내보내기'}).click();
+  const download=await downloadPromise;
+  const backup=await download.path();
+  const saved=JSON.parse(fs.readFileSync(backup,'utf8'));
+  assert.equal(saved.format,'jiwonnote-workspace-v1');
+  assert.equal(saved.space,'personal');
+  assert.equal(saved.data.entries.length,1);
+  await page.reload({waitUntil:'domcontentloaded'});
+  await page.getByText('내 데이터 모드',{exact:true}).waitFor();
+  await page.getByRole('button',{name:'내 지원',exact:true}).click();
+  await page.locator('.jn-row').filter({hasText:'데이터 분석 인턴'}).first().waitFor();
+  assert.deepEqual(errors,[]);
+  await context.close();
+  console.log(name+' smoke passed');
+ }
+ } finally {await browser.close()}
+})().catch(e=>{console.error(e);process.exitCode=1});
