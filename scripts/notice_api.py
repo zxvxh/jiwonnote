@@ -101,7 +101,11 @@ def extract_deadline(lines):
         if not matches:continue
         try: day=parse_date(matches[-1])
         except ValueError:continue
-        if len(matches)==1 and re.search(r"기간",line) and not re.search(r"~|까지|마감",evidence):continue
+        if len(matches)==1:
+            # Never mistake the opening day of a partially written date range for the deadline.
+            tail=evidence[matches[0].end():]
+            if re.search(r"~|～|부터|–",tail):continue
+            if re.search(r"기간",line) and not re.search(r"까지|마감",evidence):continue
         if len(matches)>2:continue
         if len(matches)==2 and not re.search(r"~|～|부터|까지|–",evidence):continue
         results.append((day,evidence[:220]))
