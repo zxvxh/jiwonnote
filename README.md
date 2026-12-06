@@ -176,3 +176,30 @@ python3 -m http.server 8080
 **공고는 여기저기, 지원 관리는 지원노트에서.**
 
 [▶ 지원노트 바로 이용하기](https://zxvxh.github.io/jiwonnote/)
+
+## 11. 실시간 공개 공고 분석 서버
+
+GitHub Pages 자체는 정적 파일만 제공합니다. 새 URL을 즉시 분석하려면 별도 Python 서버를 실행해야 합니다. 기존 지원서 파일 읽기와 지원 기록 저장은 브라우저에서 이루어지며, 서버로 보내지 않습니다.
+
+```bash
+python -m unittest discover -s scripts -p 'test_*.py'
+python server.py
+````
+
+서버 화면: http://localhost:8080/ · 상태 확인: http://localhost:8080/api/health
+
+```bash
+curl -X POST http://localhost:8080/api/analyze -H 'Content-Type: application/json' -d '{"url":"https://job.alio.go.kr/recruitview.do?idx=307833"}'
+```
+
+- 허용된 공개 상세 페이지의 주소만 받습니다. 초기 대상: 링커리어, LG Careers, 잡알리오, 전북대 교내·학과 공지, 사람인, 잡코리아. 지원 도메인 등록은 원문 수집 성공을 뜻하지 않습니다.
+- 기관·공고명·마감일·전형 일정과 확인 시점을 반환합니다. 확인되지 않은 날짜는 비워 두며, 차단·로그인·robots 제한·동적 페이지는 원문을 직접 확인하도록 안내합니다.
+- 내부 네트워크 주소, 임의 경로, 임의 쿼리, 리디렉션을 거부합니다. 공고 URL 외 지원서와 개인 기록을 업로드하지 않습니다.
+- 공식 목록 수집: 전북대 교내공지·학생공지·교내채용, 잡알리오 목록에서 공개 상세 링크를 확인합니다. 원문에서 확인된 마감일이 있고 접수 가능한 공고만 목록에 추가합니다. 오류가 발생하면 기존 자료를 유지합니다.
+- 서버 API를 사용하는 화면은 정식 화면을 서버의 루트 경로에서 제공합니다. 기존 GitHub Pages와 별도 도메인에서는 브라우저 저장소가 공유되지 않으므로 이전 시 백업·복원이 필요합니다.
+
+### 배포
+
+`render.yaml`은 별도 Render 계정에서 연결할 수 있는 무료 웹 서비스 구성입니다. 실제 서비스 인스턴스는 Render에서 저장소를 연결해 생성해야 합니다. 생성 후 `/api/health`가 정상인 HTTPS 서버 주소를 `api-config.js` 및 `preview/api-config.js`의 `JIWON_NOTICE_API_BASE`에 설정하면 기존 GitHub Pages에서도 API를 호출합니다. 생성 전에는 GitHub Pages에 실시간 API가 활성화되지 않습니다. Render 무료 플랜의 현재 정책 및 비용은 계정에서 확인하세요.
+
+테스트 워크플로: [GitHub Actions](https://github.com/zxvxh/jiwonnote/actions). 검토 브랜치에서 서버 단위 테스트 및 브라우저 파일 읽기 테스트를 실행한 후 반영합니다.
