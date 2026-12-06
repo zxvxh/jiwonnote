@@ -139,6 +139,15 @@ async function publicNotices(){
  publicNoticePromise=(async()=>{const read=async(url)=>{const r=await fetch(url,{cache:"no-cache",credentials:"omit",referrerPolicy:"no-referrer",signal:AbortSignal.timeout(5000)});if(!r.ok)throw Error();const data=await r.json();if(data.schema!==1||!Array.isArray(data.items))throw Error();return data.items.filter(x=>x&&typeof x.url==="string"&&typeof x.org==="string"&&typeof x.title==="string")};try{return await read(publicNoticeFeed)}catch{try{return await read("./public-notices.json")}catch{return []}}})();
  const rows=await publicNoticePromise;if(!rows.length)publicNoticePromise=null;return rows;
 }
+async function liveNotice(url,signal){
+ if(location.hostname.endsWith(".github.io"))return null;
+ const response=await fetch("/api/analyze",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({url}),credentials:"omit",referrerPolicy:"no-referrer",signal});
+ if(response.status===404)return null;
+ const data=await response.json();
+ if(!data.ok){const errors={unsupported_url:"지원되지 않는 공고 사이트 또는 상세 주소",unsupported_query:"개인정보 보호를 위해 허용된 공고 번호만 전송할 수 있어요",robots_or_access_restricted:"공개 원문 자동 수집 제한",identity_unconfirmed:"공고명·기관명 확인 불가",rate_limited:"요청이 많아요. 잠시 후 다시 시도하세요.",busy:"요청이 많아요. 잠시 후 다시 시도하세요."};throw Error(errors[data.error]||"원문 분석 실패 · 공고 본문을 붙여넣어 주세요.")}
+ const row=data.notice;if(!row||row.status!=="public_body_checked"||typeof row.org!=="string"||typeof row.title!=="string")throw Error("원문 확인 실패");
+ return row;
+}
 function cachedNotice(rows,url){return rows.find(x=>{try{return linkIdentity(x.url)===linkIdentity(url)}catch{return false}})}
 function cachedNoticeFresh(row){return !row.stale&&Number.isFinite(Date.parse(row.checkedAt))&&Date.now()-Date.parse(row.checkedAt)<48*3600000}
 function cachedNoticeFields(row){
@@ -167,7 +176,7 @@ function NoticeSchedule({entry,update}){
   try{const u=new URL(url);if(u.protocol!=="https:"||u.username||u.password)throw Error()}catch{say("https 공개 공고 주소를 확인하세요.");return}
   const rev=++run.current;loading(true);say("서버에서 수집한 공개 공고를 확인하고 있어요…");
   try{
-   const cached=cachedNotice(await publicNotices(),url);if(run.current!==rev)return;
+   const live=await liveNotice(url,AbortSignal.timeout(27000));if(run.current!==rev)return;const cached=live||cachedNotice(await publicNotices(),url);if(run.current!==rev)return;
    const cachedFields=cachedNoticeFields(cached);
    if(cachedFields){const same=importNorm(entry.org)===importNorm(cached.org)&&noticeCandidates(entry,[cached]).length===1;if(same){const incoming={...cachedFields};delete incoming.org;delete incoming.title;const merged=mergeImported(entry,incoming);update(current=>current?mergeImported(current,incoming).entry:current);say(cachedNoticeProof(cached)+(merged.conflicts.length?" · 확인 필요: "+merged.conflicts.join(" / "):""));return;}else{say("수집 정보의 기관 또는 공고명이 일치하지 않아요. 원문을 확인하세요.");return}}
    if(cached?.status==="unavailable"){say("공개 원문 수집 제한 · "+cached.note+" · 원문에서 확인하세요.");return}
@@ -178,7 +187,7 @@ function NoticeSchedule({entry,update}){
    t.content.querySelectorAll("script,style,nav,footer").forEach(n=>n.remove());
    t.content.querySelectorAll("br,p,div,li,tr,td,th").forEach(n=>n.append("\n"));
    if(run.current===rev){const body=(t.content.querySelector("main,article")||t.content).textContent;if(!postingMatches(entry,body)){say("기관명과 공고명을 원문에서 함께 확인하지 못했어요. 지원 회차를 확인하고 전형 안내를 붙여넣으세요.");return}apply(body,response.url||url)}
-  }catch{if(run.current===rev)say("원문을 자동으로 읽을 수 없어요. 기존 주소와 일정을 유지했어요. 전형 일정 본문을 붙여넣으세요.")}
+  }catch(e){if(run.current===rev)say((e.message||"원문을 자동으로 읽을 수 없어요.")+" · 기존 주소와 일정을 유지했어요. 전형 일정 본문을 붙여넣으세요.")}
   finally{if(run.current===rev)loading(false)}
  }
  return hUI("section",{className:"extract"},hUI("h3",null,"지원한 공고의 전형 일정"),
@@ -239,9 +248,9 @@ function LinkImport({apply,initialUrl=""}){
  kl.useEffect(()=>()=>controller.current?.abort(),[]);kl.useEffect(()=>{if(initialUrl)load()},[]);
  async function load(){
  let u;try{u=new URL(url.trim());if(u.protocol!=="https:"||u.username||u.password)throw Error()}catch{say("https://로 시작하는 공개 공고 주소를 입력하세요.");return}
- setBusy(true);say("공고를 확인하고 있어요…");const ac=new AbortController();controller.current=ac;const timer=setTimeout(()=>ac.abort(),10000);
+ setBusy(true);say("공고를 확인하고 있어요…");const ac=new AbortController();controller.current=ac;const timer=setTimeout(()=>ac.abort(),30000);
  try{
- const cached=cachedNotice(await publicNotices(),u.href);if(ac.signal.aborted)return;const cachedFields=cachedNoticeFields(cached);if(cachedFields){const proof=cachedNoticeProof(cached);say(proof);apply(cachedFields,proof);return}
+ const live=await liveNotice(u.href,ac.signal);if(ac.signal.aborted)return;const cached=live||cachedNotice(await publicNotices(),u.href);if(ac.signal.aborted)return;const cachedFields=cachedNoticeFields(cached);if(cachedFields){const proof=cachedNoticeProof(cached);say(proof);apply(cachedFields,proof);return}
  const row=[...(window.jiwonSeed?.items||[]),...P0.map(([tag,title,org,url,due])=>({tags:[tag],title,org,url,due}))].find(r=>{try{return linkIdentity(r.url)===linkIdentity(u.href)}catch{return false}});
  if(row){const fields={org:row.org,title:row.title,url:u.href,due:row.due,keywords:(row.tags||[]).join(", ")};const proof="수집된 공고와 주소 일치 · "+row.org+" · 마감 "+row.due;say(proof);apply(fields,proof);return}
  if(cached?.status==="unavailable"){say("공개 원문 수집 제한 · "+cached.note+" · 주소만 연결할 수 있어요.");return}
@@ -259,7 +268,7 @@ function LinkImport({apply,initialUrl=""}){
  if(job?.validThrough){const stamp=String(job.validThrough);const due=parseNotice("마감: "+stamp.replace("T"," ")).fields;if(due.due){fields.due=due.due;fields.dueTime=due.dueTime;if(/[zZ]|[+-]\d\d:\d\d$/.test(stamp)&&Number.isFinite(Date.parse(stamp))){const kst=new Date(Date.parse(stamp)+32400000).toISOString();fields.due=kst.slice(0,10);fields.dueTime=kst.slice(11,16)}}}
  if(!fields.title||!fields.org)throw Error();
  const proof="공고 페이지에서 확인 · "+[fields.org,fields.due,fields.dueTime].filter(Boolean).join(" ");say(proof);apply(fields,proof)
- }catch{if(controller.current===ac)say("원문 자동 읽기가 제한되었어요. 주소만 연결하거나 공고문을 붙여넣어 주세요.")}
+ }catch(e){if(controller.current===ac)say((e.message||"원문 자동 읽기가 제한되었어요.")+" · 주소만 연결하거나 공고문을 붙여넣어 주세요.")}
  finally{clearTimeout(timer);setBusy(false)}
  }
  return hUI("div",{className:"link-import"},hUI("label",null,"공고 홈페이지 주소",hUI("input",{type:"url",value:url,placeholder:"https://…",onChange:e=>setUrl(e.target.value),onKeyDown:e=>{if(e.key==="Enter"){e.preventDefault();if(!busy&&url.trim())load()}}})),hUI("button",{type:"button",className:"action",onClick:load,disabled:busy||!url.trim()},"주소로 가져오기"),msg&&hUI("small",{role:"status"},msg),!busy&&/^https:\/\/[^\s]+$/.test(url)&&hUI("button",{type:"button",onClick:()=>{try{const u=new URL(url);if(u.username||u.password)throw Error();apply({url:u.href},"주소만 연결 · 기관명과 공고명은 직접 확인")}catch{say("공개 주소를 확인하세요.")}}},"주소만 연결"))
