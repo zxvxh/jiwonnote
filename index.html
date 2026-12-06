@@ -274,7 +274,7 @@ const tourSteps=[
  ["오늘","#quick-capture","1. 지원 기록부터 시작하세요","공고 링크나 안내 메일을 붙여넣거나 지원서 파일을 올리세요. 분석된 내용을 확인하고 저장하면 됩니다.","링크 또는 파일 → 정보 확인 → 저장"],
  ["오늘",".summary-grid","2. 진행 상황을 한눈에 확인","등록한 지원과 임박한 일정, 면접 준비 상황을 확인할 수 있어요.","지원 현황을 확인하세요"],
  ["맞춤 공고",".op-filters","3. 나에게 맞는 공고 찾기","희망 직무와 분야를 선택해 공고를 좁히고, 관심 있는 공고를 내 지원에 추가하세요.","직무 선택 → 공고 찾기 → 지원에 추가"],
- ["내 지원",".kanban-board, .board-controls, .jn main section article","4. 지원 단계를 관리하세요","준비 중, 지원 완료, 서류 합격, 면접 예정 등 실제 진행 상태를 기록하세요. 칸반 보드와 리스트를 전환할 수 있어요.","지원 선택 → 진행 단계 수정"],
+ ["내 지원",".application-filters","4. 지원 단계를 관리하세요","준비 중, 지원 완료, 서류 합격, 면접 예정 등 실제 진행 상태를 기록하세요. 단계별 보기와 목록 보기로 바꿔 볼 수 있어요.","지원 선택 → 진행 단계 수정"],
  ["마감·면접 일정",".calendar-month","5. 마감과 면접을 놓치지 마세요","등록된 지원의 마감일과 전형 일정이 캘린더에 표시돼요. 확인된 일정만 등록하고, 필요하면 외부 캘린더에도 추가하세요.","일정 확인 → 필요하면 캘린더 추가"]
 ];
 function GuidedTour({step,move,finish}){
@@ -415,7 +415,7 @@ function ApplicationList({entries,stages,search,setSearch,rows,stage,setStage,sa
     el("label",null,"지원 검색",el("input",{value:search,placeholder:"기관명 또는 지원명",onChange:event=>setSearch(event.target.value)})),
     el("label",null,"전형 단계",el("select",{value:stage,onChange:event=>setStage(event.target.value)},
       el("option",{value:""},"전체 단계"),stages.map(item=>el("option",{key:item},item))))),
-    el("div",{className:"view-toggle"},["board","list"].map(k=>el("button",{key:k,"aria-pressed":view===k,onClick:()=>setView(k)},k==="board"?"칸반 보드":"리스트"))),el("p",{"aria-live":"polite"},"지원 기록 "+visible.length+"건"),view==="list"?rows(visible):el("div",{className:"kanban-board"},[...stages.slice(0,4),"최종 결과"].map(k=>{const group=visible.filter(e=>k==="최종 결과"?stages.slice(4).includes(e.stage):e.stage===k);return el("section",{key:k,className:"kanban-column"},el("h3",null,k+" · "+group.length),group.length?rows(group):el("small",null,"기록 없음"))})),
+    el("div",{className:"view-toggle"},["board","list"].map(k=>el("button",{key:k,"aria-pressed":view===k,onClick:()=>setView(k)},k==="board"?"단계별 보기":"목록 보기"))),el("p",{"aria-live":"polite"},"지원 기록 "+visible.length+"건"),view==="list"?rows(visible):el("div",{className:"kanban-board"},[...stages.slice(0,4),"최종 결과"].map(k=>{const group=visible.filter(e=>k==="최종 결과"?stages.slice(4).includes(e.stage):e.stage===k);return el("section",{key:k,className:"kanban-column"},el("h3",null,k+" · "+group.length),group.length?rows(group):el("small",null,"기록 없음"))})),
     !visible.length&&el("p",null,entries.length?"조건에 맞는 지원 기록이 없어요.":"지원서나 메일을 가져와 첫 지원을 기록하세요."),
     (stage||search)&&el("button",{className:"plan-action",onClick:()=>{setSearch("");setStage("")}},"조건 초기화"),hUI(TransferPanel,{entries,save}));
 }
