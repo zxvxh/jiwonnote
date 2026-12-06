@@ -62,7 +62,8 @@ def main():
             item=analyze(url)
             if not item.get("due") or item["due"]<today:continue
             row={k:item[k] for k in ("org","title","url","due","dueTime","checkedAt","deadlineEvidence") if k in item}
-            row.update(kind=kind_for(row["title"],kind),tags=[],sourceType="official")
+            deadline=dt.datetime.fromisoformat(row["due"]+"T"+(row.get("dueTime") or "23:59")+":59").replace(tzinfo=KST)
+            row.update(kind=kind_for(row["title"],kind),tags=[],sourceType="official",until=int(deadline.timestamp()*1000))
             fresh[url]=row
         except Exception as e:failures.append({"source":url,"reason":str(e)[:60] if isinstance(e,ValueError) else type(e).__name__})
         robot=collector.ROBOTS.get(urlsplit(url).hostname)
