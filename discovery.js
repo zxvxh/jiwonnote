@@ -17,7 +17,7 @@ window.createOpportunityExplorer = function(React) {
     const seen=new Set(rows.map(r=>r.url));
     return rows.concat(old.filter(n=>!seen.has(n[3])).map(([tag,title,org,url,due])=>({title,org,url,due,kind:'공모전',tags:[tag],until:Date.parse(due+'T23:59:59+09:00')})))
   }
-  return function Explorer({archive,experience,add,Match,rank,controls,compact=false}){
+  return function Explorer({archive,experience,add,Match,rank,controls,roleFilter,openPreferences,compact=false}){
     const [feed,setFeed]=React.useState(window.jiwonSeed);
     const [query,setQuery]=React.useState(''),[kind,setKind]=React.useState('전체'),[field,setField]=React.useState('전체'),[period,setPeriod]=React.useState('접수 가능'),[limit,setLimit]=React.useState(9);
     React.useEffect(()=>{const controller=new AbortController();fetch('https://raw.githubusercontent.com/zxvxh/jiwonnote/main/opportunities.json',{cache:'no-cache',signal:controller.signal}).then(r=>{if(!r.ok)throw Error();return r.json()}).then(v=>{if(v.items?.length&&v.updated>=feed.updated)setFeed(v)}).catch(()=>{});return()=>controller.abort()},[]);
@@ -41,6 +41,15 @@ window.createOpportunityExplorer = function(React) {
       }).filter(x=>x.score>0).sort((a,b)=>b.score-a.score||a.row.until-b.row.until).slice(0,3);
       return ranked.length?h('div',{className:'op-grid'},ranked.map(x=>card(x.row))):h('p',null,'일치하는 모집 공고가 아직 없어요. 전체 공고에서 관심 직무를 검색해 보세요.')
     }
-    return h('div',null,h('article',null,h('h2',null,'전국 대학생·취준생 공고'),h('p',null,'접수 가능 '+all.filter(open).length+'건 · 전체 '+all.length+'건 · 수집 '+feed.updated.slice(0,16).replace('T',' ')+' KST'),controls,h('h3',null,'공고 필터'),h('input',{'aria-label':'공고 검색',placeholder:'기업, 기관, 직무 또는 공고명 검색',value:query,onChange:e=>{setQuery(e.target.value);setLimit(9)}}),h('div',{className:'op-filters'},filter('정렬',order,setOrder,['적합도순','마감일순']),filter('기회 유형',kind,setKind,['전체','인턴','채용','공모전','대외활동','교육','동아리']),filter('관심 분야',field,setField,['전체',...Object.keys(fields)]),filter('접수 상태',period,setPeriod,['접수 가능','접수 종료','전체']))),h('h2',null,'검색 결과 '+shown.length+'건'),h('div',{className:'op-grid'},shown.slice(0,limit).map(card)),shown.length===0&&h('p',null,'선택한 조건에 맞는 공고가 없어요. 분야나 유형을 전체로 바꿔 보세요.'),shown.length>limit&&h('button',{onClick:()=>setLimit(limit+9)},'공고 더 보기'))
+    return h('div',null,h('article',{className:'browse-tools'},
+      h('div',{className:'op-filters browse-line'},roleFilter,
+       h('label',null,'공고 검색',h('input',{placeholder:'기업·직무·공고명',value:query,onChange:e=>{setQuery(e.target.value);setLimit(9)}})),
+       filter('유형',kind,setKind,['전체','인턴','채용','공모전','대외활동','교육','동아리']),
+       filter('분야',field,setField,['전체',...Object.keys(fields)]),filter('정렬',order,setOrder,['적합도순','마감일순'])),
+      h('div',{className:'browse-secondary'},
+       h('details',{className:'direct-analysis'},h('summary',null,'공고 직접 분석하기'),controls),
+       h('button',{onClick:openPreferences},'내 맞춤 기준 설정'),
+       h('details',null,h('summary',null,period==='접수 가능'?'접수 상태':period),filter('접수 상태',period,setPeriod,['접수 가능','접수 종료','전체'])))),
+    h('div',{className:'results-line'},h('h2',null,'검색 결과 '+shown.length+'건'),h('small',null,'전체 '+all.length+'건 · '+feed.updated.slice(0,10)+' 수집')),h('div',{className:'op-grid'},shown.slice(0,limit).map(card)),shown.length===0&&h('p',null,'선택한 조건에 맞는 공고가 없어요. 분야나 유형을 전체로 바꿔 보세요.'),shown.length>limit&&h('button',{onClick:()=>setLimit(limit+9)},'공고 더 보기'))
   }
 }

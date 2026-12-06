@@ -48,11 +48,12 @@ function details(raw,parse){
 }
 window.makeImportPanel=function(React){
  const h=React.createElement;
- return function ImportPanel({apply,parse,entries,current}){
+ return function ImportPanel({apply,parse,entries,current,samples={},urlInput}){
   const [text,setText]=React.useState(''),[status,say]=React.useState(''),[busy,loading]=React.useState(false),[target,choose]=React.useState(current.id||'');
+  const [mode,selectMode]=React.useState('본문');
   const rev=React.useRef(0);React.useEffect(()=>()=>{rev.current++},[]);
   function fill(raw,filename=''){
-   const fields=details(raw,parse);
+   const parsed=parse(raw);const fields=details(raw,()=>({...parsed.fields}));
    const candidates=entries.filter(e=>raw.includes(e.org)&&(raw.includes(e.title)||entries.filter(x=>x.org===e.org).length===1));
    const existing=entries.find(e=>e.id===target)||(target!=='new'&&candidates.length===1?candidates[0]:undefined);
    if(existing){choose(existing.id);delete fields.title;delete fields.org;if(!/마감|접수\s*기간/.test(raw))delete fields.due;
@@ -60,9 +61,22 @@ window.makeImportPanel=function(React){
    }
    if(!existing&&!fields.title&&filename)fields.title=filename.replace(/\.[^.]+$/,'');
    apply(fields,existing);
-   say((existing?'기존 지원 「'+existing.title+'」에 연결했어요. ':'새 지원 초안을 채웠어요. ')+(fields.meeting||fields.second?'면접 일정은 저장하면 캘린더에 표시돼요. ':'')+'아래 내용을 확인하고 저장하세요.')
+   say([parsed.evidence,(existing?'기존 지원 「'+existing.title+'」에 연결했어요. ':'새 지원 초안을 채웠어요. ')+(fields.meeting||fields.second?'면접 일정은 저장하면 캘린더에 표시돼요. ':'')+'아래 내용을 확인하고 저장하세요.'].filter(Boolean).join(' / '))
   }
   async function load(file){if(!file)return;const id=++rev.current;loading(true);say('자료에서 글자를 읽고 있어요…');try{const raw=(await fileText(file)).trim();if(id!==rev.current)return;if(!raw)throw Error('읽을 수 있는 글자가 없어요. 메일 본문을 붙여넣거나 선명한 캡처를 사용하세요.');setText(raw);fill(raw,file.name)}catch(e){if(id===rev.current)say(e.message||'읽기 실패. 본문을 붙여넣어 주세요.')}finally{if(id===rev.current)loading(false)}}
-  return h('div',{className:'extract',onPaste:e=>{const f=[...e.clipboardData.items].find(i=>i.kind==='file'&&i.type.startsWith('image/'));if(f){e.preventDefault();load(f.getAsFile())}}},h('b',null,'지원서·메일·캡처로 등록'),h('small',null,'원본은 이 브라우저에서만 읽습니다. 스캔 PDF는 첫 3쪽, 텍스트 PDF는 첫 12쪽까지 읽어요.'),h('label',null,'연결할 지원',h('select',{value:target,disabled:busy,onChange:e=>choose(e.target.value)},h('option',{value:''},'본문에서 기존 지원 찾기'),h('option',{value:'new'},'새 지원으로 등록'),entries.map(e=>h('option',{key:e.id,value:e.id},e.org+' · '+e.title)))),h('label',null,'파일 가져오기',h('input',{type:'file',disabled:busy,accept:'.pdf,.docx,.hwpx,.eml,.txt,.png,.jpg,.jpeg,.webp',onChange:e=>{load(e.target.files[0]);e.target.value=''}})),h('label',null,'메일·공고 본문 또는 캡처 붙여넣기',h('textarea',{value:text,disabled:busy,rows:2,onChange:e=>setText(e.target.value)})),h('button',{type:'button',disabled:busy||!text.trim(),onClick:()=>fill(text)},'자동 채우기'),h('small',{role:'status'},status))
+  const button=(label,action,props={})=>h('button',{type:'button',onClick:action,...props},label);
+  return h('section',{className:'extract unified-import',onPaste:e=>{
+   const f=[...e.clipboardData.items].find(i=>i.kind==='file'&&i.type.startsWith('image/'));
+   if(f&&!busy){e.preventDefault();selectMode('파일');load(f.getAsFile())}
+  }},h('h3',null,'공고·메일 붙여넣기 자동 입력'),
+   h('div',{className:'import-modes'},['본문','URL','파일'].map(k=>button(k,()=>selectMode(k),{key:k,disabled:busy,'aria-pressed':mode===k}))),
+   mode==='URL'?urlInput:h(React.Fragment,null,
+    mode==='파일'&&h('label',null,'지원서·메일·캡처 파일',h('input',{type:'file',disabled:busy,accept:'.pdf,.docx,.hwpx,.eml,.txt,.png,.jpg,.jpeg,.webp',onChange:e=>{load(e.target.files[0]);e.target.value=''}})),
+    mode==='파일'&&h('small',null,'파일은 이 브라우저에서 읽어요. 스캔 PDF는 첫 3쪽, 텍스트 PDF는 첫 12쪽까지 읽어요.'),
+    (mode==='본문'||text)&&h('label',null,'공고·메일 본문',h('textarea',{value:text,disabled:busy,rows:3,placeholder:'공고문이나 면접 안내를 붙여넣으세요.',onChange:e=>setText(e.target.value)})),
+    mode==='본문'&&h('div',{className:'sample-row'},Object.entries(samples).map(([k,body])=>button(k+' 샘플',()=>{setText(body);say('')},{key:k}))),
+    h('details',null,h('summary',null,'기존 지원에 연결'),h('label',null,'연결할 지원',h('select',{value:target,disabled:busy,onChange:e=>choose(e.target.value)},h('option',{value:''},'본문에서 기존 지원 찾기'),h('option',{value:'new'},'새 지원으로 등록'),entries.map(e=>h('option',{key:e.id,value:e.id},e.org+' · '+e.title))))),
+    (mode==='본문'||text)&&button('자동 분석',()=>fill(text),{className:'action',disabled:busy||!text.trim()})),
+   status&&h('small',{role:'status'},status))
  }
 }
