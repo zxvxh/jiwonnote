@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "updated": "2026-12-07T03:52+09:00",
+  "items": [
+    {
+      "url": "https://careers.lg.com/apply/detail?id=1002461",
+      "org": "LG마그나",
+      "title": "LG마그나 채용비연계형 인턴사원 모집 (R&D/구매/안전보건/HR)",
+      "due": "2026-12-13",
+      "dueTime": "17:00",
+      "kind": "인턴",
+      "tags": [],
+      "status": "indexed_metadata",
+      "checkedAt": "2026-12-07T03:52+09:00",
+      "sourceType": "official",
+      "note": "공식 검색 색인에서 접수 마감 확인. 원문 직접 수집은 미확인. 발표일 미확인.",
+      "schedule": []
+    }
+  ]
+}
