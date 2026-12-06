@@ -22,3 +22,12 @@
 - [ ] Extract readable source and reproducible build for bundled HTML/importer.
 - [ ] Add platform-specific fixtures (Korean hiring sites and email notices), verified matching between application document and official posting, ambiguity handling and source evidence.
 - [ ] Consider notification architecture and optional real calendar sync with explicit permission. Static pages cannot guarantee background alerts or calendar writes.
+
+## Product priorities — 80% function / reliability, 20% UI
+- [x] Implement single registration entry point across menus; keep supplemental import collapsed, support image uploads and paste. Pending new QA.
+- [ ] P0: multi-major document parsing fixtures (engineering, humanities, business, arts); reject unsupported or uncertain fields instead of guessing.
+- [ ] P0: verified posting identity and timeline enrichment; ambiguous matches require explicit review; preserve confirmed dates.
+- [ ] P0: link new mail to existing record safely; no stage downgrade or duplicate records without review.
+- [ ] P1: reliable reminders and cross-device sync; require explicit opt-in and backend architecture before claiming background notifications.
+- [ ] P1: recommendation relevance and source coverage across majors.
+- [ ] P2: interview preparation and optional mail integration; maintain simple interface.
