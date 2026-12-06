@@ -31,3 +31,5 @@
 - [ ] P1: reliable reminders and cross-device sync; require explicit opt-in and backend architecture before claiming background notifications.
 - [ ] P1: recommendation relevance and source coverage across majors.
 - [ ] P2: interview preparation and optional mail integration; maintain simple interface.
+
+- [x] P0 data integrity: conservative date parsing, protect identity and stage, preserve prior steps and require choice for ambiguous records; 11 isolated function checks passed. Browser and file-type QA pending.
