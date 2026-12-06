@@ -35,3 +35,5 @@
 - [x] P0 data integrity: conservative date parsing, protect identity and stage, preserve prior steps and require choice for ambiguous records; 11 isolated function checks passed. Browser and file-type QA pending.
 
 - [x] Improve table/column parsing and Korean encodings; distinguish job title/role; require specific organization and posting identity; remove hard-coded schedule. Browser/file regression pending.
+
+- [x] Add generated DOCX, HWPX XML ZIP, UTF-8 EML, CP949 TXT, corrupt-file browser tests. Execution pending; PDF/image OCR and external site end-to-end checks remain.

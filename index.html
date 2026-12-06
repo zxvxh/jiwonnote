@@ -101,9 +101,9 @@ function applicationBody(raw){
  const clean=x=>String(x||"").normalize("NFKC").trim().replace(/^[□■○●•▪-]\s*/,"");
  const getLabel=x=>dictionary.get(clean(x).replace(/[\s:：]/g,"").toLowerCase());
  const privateLabel=/^(?:성명|이름|생년월일|연락처|전화번호|휴대전화|이메일|주소|학번|학과|학교|대학교|소속|전공|학력|서명|작성일|지원동기|자기소개서|개인정보|경력|성별)(?:\s*[:：]|$)/;
- const lines=raw.replace(/\r/g,"").split("\n").map(x=>x.trim());const out=[];
- for(let i=0;i<lines.length;i++){let line=clean(lines[i]);const cells=line.split(/\t+|\s{2,}|\s*\|\s*/).map(x=>x.trim()).filter(Boolean);
- if(cells.length>1&&getLabel(cells[0])){for(let j=0;j<cells.length;j++){const key=getLabel(cells[j]);if(key){const next=cells[j+1]||"";out.push(key+": "+(!getLabel(next)&&!privateLabel.test(next)?next:""));if(next&&!getLabel(next))j++}}continue}
+ const lines=raw.replace(/\r/g,"").split("\n");const out=[];
+ for(let i=0;i<lines.length;i++){let line=clean(lines[i]);const original=String(lines[i]||"").normalize("NFKC");const cells=(original.includes("\t")?original.split("\t"):line.split(/\s{2,}|\s*\|\s*/)).map(x=>x.trim());
+ if(cells.length>1&&getLabel(cells[0])){for(let j=0;j<cells.length;j++){const key=getLabel(cells[j]);if(key){const next=cells[j+1]||"";out.push(key+": "+(!getLabel(next)&&!privateLabel.test(next)?next:""));if(!getLabel(next))j++}}continue}
  const m=line.match(/^([^:：]{1,24})\s*[:：]\s*(.*)$/);const label=getLabel(m?m[1]:line);
  if(!label){out.push(line);continue}
  const next=clean(lines[i+1]||"");const value=m?m[2]:(!getLabel(next)&&!privateLabel.test(next)&&!/^[^:：]{1,30}[:：]/.test(next)?next:"");out.push(label+": "+value);if(!m&&value)i++;
