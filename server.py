@@ -6,8 +6,8 @@ from pathlib import Path
 from urllib.parse import urlsplit
 from scripts.notice_api import analyze, RULES
 
-ROOT=Path(__file__).resolve().parent/"preview"
-ASSETS={"/":"index.html","/index.html":"index.html","/discovery.js":"discovery.js","/importer.min.js":"importer.min.js","/opportunities.json":"opportunities.json","/public-notices.json":"public-notices.json"}
+ROOT=Path(__file__).resolve().parent
+ASSETS={"/":"index.html","/index.html":"index.html","/discovery.js":"discovery.js","/importer.min.js":"importer.min.js","/opportunities.json":"opportunities.json","/preview/public-notices.json":"preview/public-notices.json","/api-config.js":"api-config.js"}
 MIME={".html":"text/html; charset=utf-8",".js":"application/javascript; charset=utf-8",".json":"application/json; charset=utf-8"}
 class Handler(BaseHTTPRequestHandler):
     def log_message(self,*args):pass  # Do not log user-submitted URLs.
@@ -15,6 +15,8 @@ class Handler(BaseHTTPRequestHandler):
         if isinstance(body,dict):body=json.dumps(body,ensure_ascii=False).encode()
         self.send_response(status);self.send_header("Content-Type",kind);self.send_header("Content-Length",str(len(body)))
         self.send_header("Cache-Control","no-store");self.send_header("X-Content-Type-Options","nosniff");self.send_header("Referrer-Policy","no-referrer")
+        if self.headers.get("Origin")=="https://zxvxh.github.io":
+            self.send_header("Access-Control-Allow-Origin","https://zxvxh.github.io");self.send_header("Vary","Origin")
         self.end_headers();self.wfile.write(body)
     def do_GET(self):
         path=urlsplit(self.path).path
@@ -23,9 +25,12 @@ class Handler(BaseHTTPRequestHandler):
             f=ROOT/ASSETS[path]
             if f.is_file():return self.send(200,f.read_bytes(),MIME[f.suffix])
         self.send(404,{"ok":False,"error":"not_found"})
+    def do_OPTIONS(self):
+        if self.path!="/api/analyze" or self.headers.get("Origin")!="https://zxvxh.github.io":return self.send(403,{"ok":False,"error":"origin_denied"})
+        self.send_response(204);self.send_header("Access-Control-Allow-Origin","https://zxvxh.github.io");self.send_header("Vary","Origin");self.send_header("Access-Control-Allow-Methods","POST, OPTIONS");self.send_header("Access-Control-Allow-Headers","Content-Type");self.end_headers()
     def do_POST(self):
         if self.path!="/api/analyze":return self.send(404,{"ok":False,"error":"not_found"})
-        if self.headers.get("Origin") and self.headers["Origin"]!="https://"+self.headers.get("Host","") and self.headers["Origin"]!="http://"+self.headers.get("Host",""):
+        if self.headers.get("Origin") and self.headers["Origin"] not in ("https://zxvxh.github.io","https://"+self.headers.get("Host",""),"http://"+self.headers.get("Host","")):
             return self.send(403,{"ok":False,"error":"origin_denied"})
         if self.headers.get("Content-Type","").split(";")[0]!="application/json":return self.send(415,{"ok":False,"error":"json_required"})
         try:
