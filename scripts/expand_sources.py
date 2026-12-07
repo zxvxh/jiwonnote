@@ -7,6 +7,7 @@ from html.parser import HTMLParser
 from pathlib import Path
 from urllib.parse import urljoin, urlsplit
 from scripts.notice_api import analyze, canonical, collector, public_dns, KST
+from scripts.alio_open_api import collect as collect_alio
 
 ROOT=Path(__file__).resolve().parents[1]
 LISTS=[
@@ -48,6 +49,8 @@ def main():
     old=json.loads(paths[0].read_text())
     prior={r["url"]:r for r in old["items"]}
     candidates=dict(SEEDS);failures=[];fresh={}
+    api_rows,api_status=collect_alio()
+    fresh.update({row["url"]:row for row in api_rows})
     for url,kind in LISTS:
         try:
             links=listing(url)
@@ -71,9 +74,12 @@ def main():
     for path in paths:
         data=json.loads(path.read_text())
         rows={r["url"]:r for r in data["items"]}
-        rows.update(fresh)
+        for url,item in fresh.items():
+            if rows.get(url,{}).get("status")=="manually_verified" and item.get("status")=="official_api" and rows[url].get("due")==item.get("due"):
+                continue
+            rows[url]=item
         data["items"]=sorted(rows.values(),key=lambda r:(r.get("due",""),r["url"]))
-        data["officialSources"]={"checkedAt":collector.now(),"verifiedNewOrUpdated":len(fresh),"failures":failures}
+        data["officialSources"]={"checkedAt":collector.now(),"verifiedNewOrUpdated":len(fresh),"failures":failures,"alioOpenApi":api_status,"alioOpenApiCount":len(api_rows)}
         path.write_text(json.dumps(data,ensure_ascii=False,separators=(",",":"))+"\n")
     print("Verified new or updated:",len(fresh),"Failures:",len(failures))
 

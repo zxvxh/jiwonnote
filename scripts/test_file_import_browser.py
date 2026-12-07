@@ -74,6 +74,15 @@ def run():
             assert "신규 사무직 채용 공고" in review.inner_text() and "2027-01-15" in review.inner_text(),review.inner_text()
             page.unroute("**/api/analyze")
             print("PASS URL-to-draft integration (fixture API response)")
+            # Public verified fallback must still work when the upstream API is down.
+            page.route("**/api/analyze",lambda route:route.fulfill(status=503,content_type="application/json",body='{"ok":false,"error":"upstream_unavailable"}'))
+            page.locator('#quick-capture textarea').fill("https://job.alio.go.kr/recruitview.do?idx=307610")
+            page.locator('#quick-capture').get_by_role("button",name="바로 분석").click()
+            review.wait_for(state="visible")
+            assert "한국보훈복지의료공단" in review.inner_text(),review.inner_text()
+            assert "2026-12-14" in review.inner_text(),review.inner_text()
+            page.unroute("**/api/analyze")
+            print("PASS verified official URL when live API is unavailable")
             browser.close()
     finally:
         proc.terminate();proc.wait(timeout=10)

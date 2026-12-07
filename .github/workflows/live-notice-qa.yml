@@ -1,7 +1,7 @@
 name: Test and collect official public notices
 on:
   push:
-    branches: ['main', 'ai-dev/live-notice-api-20261207']
+    branches: ['main', 'ai-dev/live-notice-api-20261207', 'ai-dev/release-reliability-20261207']
     paths-ignore:
       - 'opportunities.json'
       - 'preview/opportunities.json'
@@ -37,6 +37,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: python -m scripts.expand_sources
+        env:
+          ALIO_SERVICE_KEY: ${{ secrets.ALIO_SERVICE_KEY }}
       - run: |
           git config user.name github-actions
           git config user.email 41898282+github-actions[bot]@users.noreply.github.com

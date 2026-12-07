@@ -203,3 +203,11 @@ curl -X POST http://localhost:8080/api/analyze -H 'Content-Type: application/jso
 `render.yaml`은 별도 Render 계정에서 연결할 수 있는 무료 웹 서비스 구성입니다. 실제 서비스 인스턴스는 Render에서 저장소를 연결해 생성해야 합니다. 생성 후 `/api/health`가 정상인 HTTPS 서버 주소를 `api-config.js` 및 `preview/api-config.js`의 `JIWON_NOTICE_API_BASE`에 설정하면 기존 GitHub Pages에서도 API를 호출합니다. 생성 전에는 GitHub Pages에 실시간 API가 활성화되지 않습니다. Render 무료 플랜의 현재 정책 및 비용은 계정에서 확인하세요.
 
 테스트 워크플로: [GitHub Actions](https://github.com/zxvxh/jiwonnote/actions). 검토 브랜치에서 서버 단위 테스트 및 브라우저 파일 읽기 테스트를 실행한 후 반영합니다.
+
+### 공식 공공기관 API와 수집 제한 안내
+
+잡알리오·학교 공지 자동 수집은 robots 및 로그인 제한을 우회하지 않습니다. `official-verified.json`에는 별도로 공개 원문을 직접 확인한 최소 메타데이터만 기록하며, 자동 갱신 자료와 구별합니다. GitHub Pages는 이 파일과 최신 공개 공고 목록을 조회할 수 있습니다.
+
+공공기관의 안정적인 목록 갱신을 위해 [재정경제부 공공기관 채용정보 조회서비스](https://www.data.go.kr/data/15125273/openapi.do) 사용 경로를 추가했습니다. 공공데이터포털에서 승인된 인증키를 GitHub 저장소 Settings → Secrets and variables → Actions → New repository secret의 `ALIO_SERVICE_KEY`에 등록해야 활성화됩니다. 키는 HTML·저장소 코드에 넣지 않습니다. 인증키 미설정 상태에서는 실제 API 연동이 검증되지 않았으며 기존 목록을 유지합니다. 접수 마감 시간이 API에서 제공되지 않을 경우 원문에서 확인해야 합니다.
+
+API 호스트가 미연결 또는 장애 상태라면 저장된 공식 원문 확인 정보 및 수집 목록을 사용하고, 확인할 수 없는 URL은 공고문 붙여넣기를 안내합니다. 별도의 Render 서버를 개통하기 전에는 GitHub Pages 자체에서 임의의 새 URL을 실시간 수집할 수 없습니다.

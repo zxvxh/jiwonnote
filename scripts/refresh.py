@@ -39,6 +39,6 @@ def main():
     rows.update(fresh)
     now=dt.datetime.now(KST)
     items=sorted((r for r in rows.values() if r['due']>=(now.date()-dt.timedelta(days=60)).isoformat()),key=lambda r:(r['due'],r['url']))
-    file.write_text(json.dumps(dict(updated=now.isoformat(timespec='minutes'),failed=sorted(failures),items=items),ensure_ascii=False,separators=(',',':'))+'\n')
+    file.write_text(json.dumps(dict(old,updated=now.isoformat(timespec='minutes'),failed=sorted(failures),items=items),ensure_ascii=False,separators=(',',':'))+'\n')
     print(len(items),'total',len(fresh),'read',len(failures),'source failures')
 if __name__=='__main__':main()
