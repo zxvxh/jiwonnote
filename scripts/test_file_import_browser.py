@@ -83,6 +83,40 @@ def run():
             assert "2026-12-14" in review.inner_text(),review.inner_text()
             page.unroute("**/api/analyze")
             print("PASS verified official URL when live API is unavailable")
+            # New visitors must not inherit a fictional profile or a school.
+            fresh=browser.new_page(viewport={"width":390,"height":844})
+            fresh.add_init_script('localStorage.setItem("jiwonnote.guide.v2","seen");')
+            from datetime import datetime,timedelta
+            deadline=(datetime.now()+timedelta(days=3)).date().isoformat()
+            until=int((time.time()+3*86400)*1000)
+            fixture={"updated":"2099-01-01T00:00+09:00","items":[
+                {"url":"https://linkareer.com/activity/999991","org":"가상 공개기관","title":"가상 마케팅 인턴 모집","kind":"인턴","tags":["마케팅"],"due":deadline,"until":until},
+                {"url":"https://www.jbnu.ac.kr/web/Board/999999/detailView.do","org":"전북대학교","title":"가상 교내 교육","kind":"교육","tags":["교육"],"due":deadline,"until":until,"school":"전북대학교","audience":"campus"},
+                {"url":"https://example.edu/campus/1","org":"가상 타대학교","title":"가상 타학교 교육","kind":"교육","tags":["교육"],"due":deadline,"until":until,"school":"가상대학교","audience":"campus"}
+            ]}
+            fresh.route("**/opportunities.json",lambda route:route.fulfill(json=fixture))
+            fresh.goto("http://127.0.0.1:8080/")
+            fresh.locator("nav").get_by_role("button",name="공고 찾기",exact=True).click()
+            fresh.get_by_placeholder("기업·직무·공고명").fill("가상")
+            fresh.locator(".op-card").get_by_text("가상 마케팅 인턴 모집",exact=True).wait_for()
+            assert fresh.locator(".op-card").count()==1,fresh.locator(".op-grid").inner_text()
+            assert "적합도" not in fresh.locator(".op-grid").inner_text()
+            assert "%" not in fresh.locator(".op-grid").inner_text()
+            assert fresh.evaluate('localStorage.getItem("jiwon.workspace.demo.v2")') is None
+            fresh.get_by_text("소속 학교 설정 (선택)",exact=True).click()
+            fresh.get_by_placeholder("예: 전북대학교, 서울대학교").fill("전북대")
+            fresh.get_by_role("button",name="학교 저장",exact=True).click()
+            fresh.locator(".op-card").get_by_text("가상 교내 교육",exact=True).wait_for()
+            assert "가상 타학교 교육" not in fresh.locator(".op-grid").inner_text()
+            fresh.get_by_role("button",name="학교 지우기",exact=True).click()
+            assert fresh.locator(".op-card").count()==1
+            fresh.get_by_label("희망 직무").select_option("마케팅·콘텐츠")
+            fresh.locator(".op-card").get_by_text("관심 정보와 관련 있음",exact=True).wait_for()
+            assert "%" not in fresh.locator(".op-grid").inner_text()
+            fresh.get_by_label("희망 직무").select_option("")
+            assert fresh.locator(".op-card").get_by_text("관심 정보와 관련 있음",exact=True).count()==0
+            fresh.close()
+            print("PASS neutral mobile discovery, explicit campus selection and clear, evidence-only role matching")
             browser.close()
     finally:
         proc.terminate();proc.wait(timeout=10)
