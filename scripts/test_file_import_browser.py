@@ -73,6 +73,7 @@ def run():
             review.wait_for(state="visible")
             assert "신규 사무직 채용 공고" in review.inner_text() and "2027-01-15" in review.inner_text(),review.inner_text()
             page.unroute("**/api/analyze")
+            assert "공개 공고 주소 확인 중" not in page.locator("#quick-capture").inner_text()
             print("PASS URL-to-draft integration (fixture API response)")
             # Public verified fallback must still work when the upstream API is down.
             page.route("**/api/analyze",lambda route:route.fulfill(status=503,content_type="application/json",body='{"ok":false,"error":"upstream_unavailable"}'))
@@ -82,6 +83,7 @@ def run():
             assert "한국보훈복지의료공단" in review.inner_text(),review.inner_text()
             assert "2026-12-14" in review.inner_text(),review.inner_text()
             page.unroute("**/api/analyze")
+            assert "공개 공고 주소 확인 중" not in page.locator("#quick-capture").inner_text()
             print("PASS verified official URL when live API is unavailable")
             # New visitors must not inherit a fictional profile or a school.
             fresh=browser.new_page(viewport={"width":390,"height":844})
@@ -165,6 +167,9 @@ def run():
             fallback.wait_for(timeout=20000)
             assert "보안 정책상 이 링크는 본문을 자동으로 읽어올 수 없어요" in first.locator("#quick-capture").inner_text()
             assert "Failed to fetch" not in first.locator("#quick-capture").inner_text()
+            assert "공개 공고 주소 확인 중" not in first.locator("#quick-capture").inner_text()
+            assert "공고를 확인하고 있어요…" not in first.locator("#quick-capture").inner_text()
+            print("PASS no stale link progress after failure")
             fallback.get_by_label("기관명",exact=True).fill("직접 확인 기관")
             fallback.get_by_label("공고명",exact=True).fill("직접 확인 지원")
             fallback.get_by_label("마감일 (선택)").fill(deadline)
