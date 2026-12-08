@@ -205,7 +205,7 @@ def run():
             drawer=workflow.locator(".application-drawer")
             drawer.wait_for()
             assert drawer.get_by_label("공고 유형",exact=True).input_value()=="인턴"
-            assert drawer.get_by_text("지원 자격·근무 가능 기간 확인",exact=True).is_visible()
+            assert drawer.get_by_text("공고 자격·우대사항 확인",exact=True).is_visible()
             assert drawer.locator(".experience-matches").get_by_text("마케팅 캠페인 기획 및 콘텐츠 제작",exact=True).is_visible()
             assert "로봇 제어 실험" not in drawer.locator(".experience-matches").inner_text()
             drawer.locator(".experience-matches").get_by_role("button",name="초안에 추가",exact=True).click()
@@ -219,6 +219,89 @@ def run():
             assert workflow.evaluate('JSON.parse(localStorage.getItem("jiwon.workspace.v1")).entries.length')==1
             workflow.close()
             print("PASS five navigation items, history controls, quick interest filtering, experience snippets, type-specific checklist")
+            # Existing personal data (old schema) must open without any forced migration.
+            old=browser.new_page(viewport={"width":390,"height":844})
+            legacy={"entries":[{"id":"old1","org":"기존 기관","title":"교육 프로그램","stage":"준비 중","due":"","meeting":"","note":"기존 메모","url":""}],"history":[],"experience":""}
+            old.add_init_script("localStorage.setItem('jiwon.workspace.v1',"+json.dumps(json.dumps(legacy,ensure_ascii=False))+");")
+            old.goto("http://127.0.0.1:8080/")
+            old.locator(".summary-grid").wait_for()
+            old.locator(".dashboard-grid").get_by_role("button").filter(has_text="교육 프로그램").click()
+            detail=old.locator(".application-drawer")
+            detail.wait_for()
+            assert detail.get_by_text("내 프로필에 프로젝트나 활동을 적어 두면, 지원할 때마다 맞는 경험을 자동으로 골라 띄워줘요.",exact=True).is_visible()
+            old.on("dialog",lambda d:d.accept())
+            detail.get_by_role("button",name="내 프로필·자료로 이동").click()
+            old.get_by_label("내 경험",exact=True).wait_for()
+            assert old.evaluate('JSON.parse(localStorage.getItem("jiwon.workspace.v1")).entries[0].note')=="기존 메모"
+            old.close()
+            # Four matching saved experiences: show exactly three, copy to note, and update preparation KPI instantly.
+            stage2=browser.new_page(viewport={"width":390,"height":844})
+            stage2.goto("http://127.0.0.1:8080/")
+            stage2.locator(".empty-start").wait_for()
+            stage2.locator("nav").get_by_role("button",name="내 프로필·자료").click()
+            stage2.get_by_label("내 경험",exact=True).fill("콘텐츠 마케팅 기획 A\n콘텐츠 마케팅 기획 B\n콘텐츠 마케팅 기획 C\n콘텐츠 마케팅 기획 D\n회계 감사 경험")
+            stage2.get_by_role("button",name="경험 저장",exact=True).click()
+            stage2.locator("nav").get_by_role("button",name="지원 현황").click()
+            stage2.get_by_role("button",name="내가 지원한 곳 1건 바로 적기").click()
+            entry=stage2.get_by_role("dialog",name="첫 지원 기록 입력")
+            entry.get_by_label("기관명",exact=True).fill("테스트 기관")
+            entry.get_by_label("지원명 / 공고명").fill("콘텐츠 마케팅 기획 인턴")
+            entry.get_by_label("공고 유형 (선택)",exact=True).select_option("인턴")
+            entry.get_by_role("button",name="기록 저장").click()
+            kpi=stage2.locator(".summary-grid > div").filter(has_text="평균 준비 완료율")
+            kpi.wait_for()
+            assert "0%" in kpi.inner_text()
+            stage2.locator(".dashboard-grid").get_by_role("button").filter(has_text="콘텐츠 마케팅 기획 인턴").click()
+            detail=stage2.locator(".application-drawer")
+            assert detail.locator(".experience-match").count()==3
+            assert detail.locator(".experience-badges span").count()>=3
+            detail.get_by_role("button",name="지원 메모에 복사",exact=True).first.click()
+            assert "콘텐츠 마케팅 기획 A" in detail.get_by_label("준비 메모",exact=True).input_value()
+            detail.get_by_label("공고 자격·우대사항 확인",exact=True).check()
+            assert "25%" in detail.locator(".detail-prep-kpi").inner_text()
+            assert "25%" in kpi.inner_text()
+            assert stage2.evaluate('JSON.parse(localStorage.getItem("jiwon.workspace.v1")).entries[0].tasks[0].done') is True
+            detail.get_by_role("button",name="저장",exact=True).click()
+            stage2.locator("nav").get_by_role("button",name="지원 현황").click()
+            stage2.locator(".summary-grid").wait_for()
+            assert "25%" in kpi.inner_text()
+            stage2.get_by_role("button",name="백업 코드",exact=True).click()
+            codeDialog=stage2.get_by_role("dialog",name="백업 코드로 기록 옮기기")
+            codeDialog.get_by_role("button",name="백업 코드 복사",exact=True).click()
+            codeField=codeDialog.get_by_label("생성된 백업 코드",exact=True)
+            codeField.wait_for()
+            code=codeField.input_value()
+            assert code.startswith("JN1.G.") and "\n" not in code
+            receiver=browser.new_page(viewport={"width":1280,"height":800})
+            receiver.goto("http://127.0.0.1:8080/")
+            receiver.locator(".empty-start").wait_for()
+            receiver.get_by_role("button",name="백업 코드",exact=True).click()
+            rd=receiver.get_by_role("dialog",name="백업 코드로 기록 옮기기")
+            rd.get_by_label("복원할 백업 코드",exact=True).fill("JN1.G.invalid")
+            rd.get_by_role("button",name="코드 붙여넣기로 복원",exact=True).click()
+            rd.get_by_text("올바른 지원노트 백업 코드인지 확인해 주세요. 기존 기록은 변경되지 않았어요.",exact=True).wait_for()
+            assert receiver.evaluate('localStorage.getItem("jiwon.workspace.v1")') is None
+            receiver.on("dialog",lambda d:d.accept())
+            rd.get_by_label("복원할 백업 코드",exact=True).fill(code)
+            rd.get_by_role("button",name="코드 붙여넣기로 복원",exact=True).click()
+            receiver.locator(".summary-grid").wait_for()
+            restored=receiver.evaluate('JSON.parse(localStorage.getItem("jiwon.workspace.v1"))')
+            original=stage2.evaluate('JSON.parse(localStorage.getItem("jiwon.workspace.v1"))')
+            assert restored["entries"][0]["tasks"]==original["entries"][0]["tasks"]
+            assert restored["entries"][0]["note"]==original["entries"][0]["note"]
+            assert restored["experience"]==original["experience"]
+            # Verify explicitly configured HTTPS API, without a live external service.
+            receiver.evaluate('window.JIWON_NOTICE_API_BASE="https://api.example.invalid"')
+            def configured_api(route):
+                assert route.request.post_data_json["url"]=="https://example.invalid/notice-new"
+                route.fulfill(status=200,headers={"Access-Control-Allow-Origin":"*"},json={"ok":True,"notice":{"org":"검증 기관","title":"교육 수강생 모집","url":"https://example.invalid/notice-new","due":deadline,"kind":"교육","tags":["교육"],"status":"public_body_checked","checkedAt":datetime.now().astimezone().isoformat()}})
+            receiver.route("https://api.example.invalid/api/analyze",configured_api)
+            receiver.locator("#quick-capture > textarea").fill("https://example.invalid/notice-new")
+            receiver.locator("#quick-capture").get_by_role("button",name="바로 분석").click()
+            receiver.locator("#quick-capture .quick-preview").get_by_text("검증 기관 · 교육 수강생 모집",exact=False).wait_for()
+            receiver.close()
+            stage2.close()
+            print("PASS legacy profile, max three experience snippets, note copy, instant checklist KPI, compressed code roundtrip, corrupt code safety, configured API path")
             browser.close()
     finally:
         proc.terminate();proc.wait(timeout=10)
