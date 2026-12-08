@@ -117,6 +117,64 @@ def run():
             assert fresh.locator(".op-card").get_by_text("관심 정보와 관련 있음",exact=True).count()==0
             fresh.close()
             print("PASS neutral mobile discovery, explicit campus selection and clear, evidence-only role matching")
+            # First visit without any preseeded browser data, on a phone-size screen.
+            first=browser.new_page(viewport={"width":390,"height":844},accept_downloads=True)
+            first.goto("http://127.0.0.1:8080/")
+            start=first.locator(".empty-start")
+            start.wait_for()
+            assert start.locator(".start-options button").count()==2
+            assert first.locator(".tour-layer,.tutorial-entry,.summary-grid,.dashboard-grid,.week-plan").count()==0
+            assert first.evaluate('localStorage.getItem("jiwon.workspace.demo.v2")') is None
+            assert first.get_by_role("button",name="기록 백업(내보내기)",exact=True).is_visible()
+            assert first.get_by_role("button",name="불러오기",exact=True).is_visible()
+            # Explicit demo, then return to a clean personal workspace.
+            first.get_by_role("button",name="예시 체험",exact=True).click()
+            first.locator(".summary-grid").wait_for()
+            assert first.evaluate('JSON.parse(localStorage.getItem("jiwon.workspace.demo.v2")).entries.length')>0
+            first.get_by_role("button",name="내 기록 시작",exact=True).click()
+            start.wait_for()
+            assert first.locator(".summary-grid").count()==0
+            start.get_by_role("button",name="내가 지원한 곳 1건 바로 적기").click()
+            form=first.get_by_role("dialog",name="첫 지원 기록 입력")
+            form.get_by_label("기관명",exact=True).fill("테스트 기관")
+            form.get_by_label("지원명 / 공고명").fill("첫 지원 테스트")
+            form.get_by_role("button",name="기록 저장").click()
+            first.locator(".summary-grid").wait_for()
+            assert first.locator(".empty-start").count()==0
+            assert "첫 지원 테스트" in first.locator(".dashboard-grid").inner_text()
+            assert first.evaluate('JSON.parse(localStorage.getItem("jiwon.workspace.v1")).entries.length')==1
+            # Top-level backup must round-trip across two independent browser contexts.
+            with first.expect_download() as info:
+                first.get_by_role("button",name="기록 백업(내보내기)",exact=True).click()
+            backup=json.loads(info.value.path().read_text(encoding="utf-8"))
+            assert backup["space"]=="personal" and len(backup["data"]["entries"])==1
+            other=browser.new_page(viewport={"width":1280,"height":800})
+            other.goto("http://127.0.0.1:8080/")
+            other.locator(".empty-start").wait_for()
+            other.on("dialog",lambda dialog:dialog.accept())
+            other.locator('.workspace-backup input[type=file]').set_input_files({"name":"backup.json","mimeType":"application/json","buffer":json.dumps(backup,ensure_ascii=False).encode()})
+            other.locator(".summary-grid").wait_for()
+            assert "첫 지원 테스트" in other.locator(".dashboard-grid").inner_text()
+            other.close()
+            # URL network error must surface Korean guidance and a usable manual form.
+            first.route("**/api/analyze",lambda route:route.abort("failed"))
+            first.route("https://example.invalid/**",lambda route:route.abort("failed"))
+            first.locator("#quick-capture > textarea").fill("https://example.invalid/new-post")
+            first.locator("#quick-capture").get_by_role("button",name="바로 분석").click()
+            fallback=first.get_by_role("region",name="공고 정보 직접 입력")
+            fallback.wait_for(timeout=20000)
+            assert "보안 정책상 이 링크는 본문을 자동으로 읽어올 수 없어요" in first.locator("#quick-capture").inner_text()
+            assert "Failed to fetch" not in first.locator("#quick-capture").inner_text()
+            fallback.get_by_label("기관명",exact=True).fill("직접 확인 기관")
+            fallback.get_by_label("공고명",exact=True).fill("직접 확인 지원")
+            fallback.get_by_label("마감일 (선택)").fill(deadline)
+            fallback.get_by_role("button",name="입력한 정보로 계속").click()
+            preview=first.locator("#quick-capture .quick-preview")
+            preview.wait_for()
+            assert "직접 확인 지원" in preview.inner_text()
+            assert deadline in preview.inner_text()
+            first.close()
+            print("PASS clean first visit, explicit demo isolation, first record dashboard reveal, cross-device backup restore, Korean URL failure manual entry")
             browser.close()
     finally:
         proc.terminate();proc.wait(timeout=10)
