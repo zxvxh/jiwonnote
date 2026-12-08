@@ -1,7 +1,7 @@
 name: Test and collect official public notices
 on:
   push:
-    branches: ['main', 'ai-dev/live-notice-api-20261207', 'ai-dev/release-reliability-20261207', 'ai-dev/neutral-discovery-20261207', 'ai-dev/first-use-ux-20261208', 'ai-dev/link-status-cleanup-20261208']
+    branches: ['main', 'ai-dev/live-notice-api-20261207', 'ai-dev/release-reliability-20261207', 'ai-dev/neutral-discovery-20261207', 'ai-dev/first-use-ux-20261208', 'ai-dev/link-status-cleanup-20261208', 'ai-dev/workflow-polish-20261208']
     paths-ignore:
       - 'opportunities.json'
       - 'preview/opportunities.json'
