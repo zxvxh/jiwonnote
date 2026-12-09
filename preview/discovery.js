@@ -39,7 +39,18 @@ window.createOpportunityExplorer = function(React) {
     const shown=all.filter(r=>(!onlyInterest||!rank||related(r))&&(scope!=='내 학교 공고'||!school||Boolean(schoolOf(r)))&&(period==='전체'||open(r)===(period==='접수 가능'))&&(kind==='전체'||r.kind===kind)&&(field==='전체'||hits(r,field).length)&&query.trim().toLowerCase().split(/\s+/).every(w=>terms(r).includes(w))).sort((a,b)=>(order==='관심 분야 관련순'&&rank?compare(a,b):0)||Number(open(b))-Number(open(a))||(open(a)?a.until-b.until:b.until-a.until));
     const filter=(label,v,set,choices)=>h('label',null,label,h('select',{value:v,onChange:e=>{set(e.target.value);setLimit(9)}},choices.map(k=>h('option',{key:k},k))));
     function card(r){
-      return h('article',{className:'op-card',key:r.url},h('small',null,r.kind+' · '+r.org+(schoolOf(r)?' · 학교 공고':'')+(r.status==='manually_verified'?' · 공식 원문 확인':r.sourceType==='official'?' · 기관 공고':'')),h('h3',null,r.title),h('div',{className:'op-tags'},r.tags.slice(0,4).join(' · ')),h('p',null,h('b',null,open(r)?'접수 가능':'접수 종료'),'　마감 ',h('time',{dateTime:r.due},r.due),r.dueTime?' '+r.dueTime:' · 시간 원문 확인'),rank&&(scores.get(r).roleMatch||scores.get(r).matched.length)?h('div',{className:'match'},h('strong',null,'관심 정보와 관련 있음'),scores.get(r).roleMatch?h('small',null,'희망 직무 · '+scores.get(r).role):null,scores.get(r).matched.length?h('div',{className:'fit-evidence','aria-label':'일치 키워드'},scores.get(r).matched.slice(0,4).map(k=>h('span',{key:k},'일치 · '+k))):null,h('small',null,'공고 제목·태그 기준 · 지원 자격은 원문 확인')):null,h('div',{className:'op-actions'},h('a',{href:r.url,target:'_blank',rel:'noreferrer'},'공고 원문'),h('button',{className:'action',onClick:()=>add(r)},'내 지원에 추가')))
+      const meta=r.kind+' · '+r.org+(schoolOf(r)?' · 학교 공고':'')+(r.status==='manually_verified'?' · 공식 원문 확인':r.sourceType==='official'?' · 기관 공고':'');
+      const tags=(r.tags||[]).filter(t=>t&&t.trim()!=='전체').slice(0,4).join(' · ');
+      const score=scores.get(r),related=rank&&score&&(score.roleMatch||score.matched.length);
+      const evidence=related?[score.roleMatch?'희망 직무 · '+score.role:'',...score.matched.slice(0,4).map(k=>'일치 · '+k)].filter(Boolean).join(' / '):'';
+      const dateText=r.due+(r.dueTime?' '+r.dueTime:' · 시간 원문 확인');
+      return h('article',{className:'op-card'+(rank?' op-card-personalized':''),key:r.url},
+        h('small',{className:'op-meta',title:meta},meta),
+        h('h3',{className:'op-title',title:r.title},r.title),
+        h('div',{className:'op-tags',title:tags||undefined,'aria-hidden':tags?undefined:true},tags),
+        h('div',{className:'op-deadline'},h('b',{className:'op-status','data-open':open(r)},open(r)?'접수 가능':'접수 종료'),h('div',{className:'op-deadline-date',title:dateText},'마감 ',h('time',{dateTime:r.due},r.due),r.dueTime?' '+r.dueTime:' · 시간 원문 확인')),
+        rank?h('div',{className:'op-match-slot'+(related?' match':' op-match-empty'),'aria-hidden':related?undefined:true},related?h(React.Fragment,null,h('strong',null,'관심 정보와 관련 있음'),h('small',{className:'op-match-evidence','aria-label':'일치 키워드',title:evidence},evidence),h('small',{className:'op-match-note'},'공고 제목·태그 기준 · 자격은 원문 확인')):null):null,
+        h('div',{className:'op-actions'},h('a',{href:r.url,target:'_blank',rel:'noreferrer'},'공고 원문'),h('button',{className:'action',onClick:()=>add(r)},'내 지원에 추가')))
     }
     if(compact){const candidates=all.filter(open);const best=(rank?candidates.filter(row=>scores.get(row).roleMatch||scores.get(row).matched.length).sort((a,b)=>compare(a,b)||a.until-b.until):candidates.sort((a,b)=>a.until-b.until)).slice(0,3);return h('div',null,demo?h('small',null,'예시 프로필 기준 · 데모 공간'):null,best.length?h('div',{className:'op-grid'},best.map(card)):h('p',null,'현재 표시할 공고가 없어요. 공고 찾기에서 검색해 보세요.'))}
     return h('div',null,h('article',{className:'browse-tools'},
