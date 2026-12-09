@@ -197,7 +197,7 @@ def run():
             workflow.goto("http://127.0.0.1:8080/")
             workflow.locator(".empty-start").wait_for()
             nav=workflow.locator("nav")
-            assert nav.get_by_role("button").count()==5
+            assert nav.get_by_role("button").count()==6
             nav.get_by_role("button",name="지원 관리",exact=True).click()
             workflow.get_by_text("변경 이력 보기 · 0건",exact=True).click()
             assert workflow.get_by_text("아직 변경 이력이 없어요.",exact=True).is_visible()
@@ -370,6 +370,61 @@ def run():
             cards.locator(".application-drawer").wait_for()
             cards.close()
             print("PASS aligned card geometry, mixed title/tag lengths, personalized rows, tablet/mobile no overflow, add action")
+            # Campus menu uses verified fixture data without treating publishing school as eligibility.
+            campus=local_page(viewport={"width":390,"height":844})
+            registry=json.loads((ROOT/"campus-sources.json").read_text())
+            rows=[]
+            for i,(school,department,audience,st,title) in enumerate([
+                ("전북대학교","","school","body_checked","교내 장학생 모집"),
+                ("전북대학교","전기공학과","department","body_checked","학과 연수 모집"),
+                ("전북대학교","경영학과","department","body_checked","타 학과 현장실습 모집"),
+                ("연세대학교","","public","body_checked","전국 대학생 공모전"),
+                ("연세대학교","","school","body_checked","타 학교 장학 모집"),
+                ("전북대학교","","unknown","list_only","대상 미확인 모집")
+            ]):
+                rows.append({"sourceId":"jbnu-main","school":school,"department":department,"org":school,"title":title,"url":"https://www.jbnu.ac.kr/web/Board/"+str(990000+i)+"/detailView.do","category":"기타 모집","kind":"대외활동","due":deadline,"dueTime":"","audience":audience,"eligibility":"","status":st,"checkedAt":datetime.now().astimezone().isoformat()})
+            campus.route("**/campus-sources.json",lambda route:route.fulfill(json=registry))
+            campus.route("**/campus-notices.json",lambda route:route.fulfill(json={"version":1,"checkedAt":datetime.now().astimezone().isoformat(),"items":rows,"sources":[{"id":"jbnu-main","state":"restricted","count":0}]}))
+            campus.goto("http://127.0.0.1:8080/")
+            campus.locator("nav").get_by_role("button",name="교내·학과 공지",exact=True).click()
+            campus.get_by_text("전국 대학생 공모전",exact=True).wait_for()
+            assert campus.locator(".campus-card").count()==1
+            campus.get_by_label("교내공지 소속 학교").fill("전북대")
+            campus.get_by_label("교내공지 소속 학과").fill("전기공학과")
+            campus.get_by_role("button",name="소속 저장").click()
+            campus.get_by_text("학과 연수 모집",exact=True).wait_for()
+            assert campus.locator(".campus-card").count()==3
+            assert campus.get_by_text("타 학과 현장실습 모집",exact=True).count()==0
+            assert campus.get_by_text("대상 미확인 모집",exact=True).count()==0
+            campus.get_by_role("button",name="다른 학교 포함 전체 탐색").click()
+            assert campus.locator(".campus-card").count()==6
+            campus.get_by_label("탐색 학교").select_option("연세대학교")
+            assert campus.locator(".campus-card").count()==2
+            campus.get_by_label("탐색 학교").select_option("전북대학교")
+            assert campus.get_by_text("교내공지 · 자동 접근 제한",exact=True).is_visible()
+            campus.get_by_label("탐색 학과").select_option("경영학과")
+            assert campus.locator(".campus-card").count()==1
+            campus.get_by_text("내 학과·학교 공지 주소 직접 등록",exact=True).click()
+            campus.get_by_label("출처 이름",exact=True).fill("직접 등록 학과")
+            campus.get_by_label("공식 공지 URL",exact=True).fill("https://example.com/notice")
+            campus.get_by_role("button",name="직접 확인 주소 등록").click()
+            assert campus.get_by_text("대학교 공식 HTTPS(.ac.kr) 주소와 이름을 입력해 주세요.",exact=True).is_visible()
+            campus.get_by_label("공식 공지 URL",exact=True).fill("https://ee.jbnu.ac.kr/ee/3483/subview.do")
+            campus.get_by_role("button",name="직접 확인 주소 등록").click()
+            assert campus.get_by_text("사용자 등록 · 직접 확인 전용",exact=True).is_visible()
+            campus.get_by_role("button",name="최신 결과 새로고침").click()
+            campus.get_by_text("타 학과 현장실습 모집",exact=True).wait_for()
+            campus.locator(".campus-card").get_by_role("button",name="내 지원에 추가").click()
+            campus.locator(".application-drawer").wait_for()
+            assert campus.locator(".application-drawer").get_by_label("지원명",exact=True).input_value()=="타 학과 현장실습 모집"
+            campus.locator(".application-drawer").get_by_role("button",name="닫기",exact=True).click()
+            assert campus.evaluate("document.documentElement.scrollWidth<=innerWidth+1")
+            campus.reload()
+            campus.locator("nav").get_by_role("button",name="교내·학과 공지",exact=True).click()
+            campus.get_by_text("학과 연수 모집",exact=True).wait_for()
+            assert campus.evaluate('JSON.parse(localStorage.getItem("jiwon.workspace.v1")).campusLinks.length')==1
+            campus.close()
+            print("PASS campus scope, other-school browse, restricted source labels, safe direct registration, refresh, save, mobile")
             browser.close()
     finally:
         proc.terminate();proc.wait(timeout=10)
