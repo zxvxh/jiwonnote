@@ -1,9 +1,9 @@
 """Browser flow, using fictional mail and intercepted API responses."""
 import json, subprocess, sys, time, urllib.request
 from pathlib import Path
-from playwright.sync_api import sync_playwright
 ROOT=Path(__file__).resolve().parents[1]
 def run():
+    from playwright.sync_api import sync_playwright
     proc=subprocess.Popen([sys.executable,'-m','http.server','8765','--bind','127.0.0.1'],cwd=ROOT,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
     try:
         for _ in range(40):
