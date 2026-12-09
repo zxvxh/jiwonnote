@@ -7,7 +7,7 @@ from urllib.parse import urlsplit
 from scripts.notice_api import analyze, RULES
 
 ROOT=Path(__file__).resolve().parent
-ASSETS={"/":"index.html","/index.html":"index.html","/discovery.js":"discovery.js","/importer.min.js":"importer.min.js","/opportunities.json":"opportunities.json","/preview/public-notices.json":"preview/public-notices.json","/api-config.js":"api-config.js","/official-verified.json":"official-verified.json"}
+ASSETS={"/campus.js":"campus.js","/campus-sources.json":"campus-sources.json","/campus-notices.json":"campus-notices.json","/":"index.html","/index.html":"index.html","/discovery.js":"discovery.js","/importer.min.js":"importer.min.js","/opportunities.json":"opportunities.json","/preview/public-notices.json":"preview/public-notices.json","/api-config.js":"api-config.js","/official-verified.json":"official-verified.json"}
 MIME={".html":"text/html; charset=utf-8",".js":"application/javascript; charset=utf-8",".json":"application/json; charset=utf-8"}
 class Handler(BaseHTTPRequestHandler):
     def log_message(self,*args):pass  # Do not log user-submitted URLs.

@@ -1,0 +1,165 @@
+{
+  "version": 1,
+  "sources": [
+    {
+      "id": "jbnu-main",
+      "school": "전북대학교",
+      "department": "",
+      "label": "교내공지",
+      "url": "https://www.jbnu.ac.kr/web/news/notice/sub01.do",
+      "detailPattern": "/web/Board/\\d+/detailView\\.do",
+      "mode": "auto",
+      "verifiedOn": "2026-12-09"
+    },
+    {
+      "id": "jbnu-student",
+      "school": "전북대학교",
+      "department": "",
+      "label": "학생공지",
+      "url": "https://www.jbnu.ac.kr/web/news/notice/sub02.do",
+      "detailPattern": "/web/Board/\\d+/detailView\\.do",
+      "mode": "auto",
+      "verifiedOn": "2026-12-09"
+    },
+    {
+      "id": "jbnu-ee",
+      "school": "전북대학교",
+      "department": "전기공학과",
+      "label": "학과 공지",
+      "url": "https://ee.jbnu.ac.kr/ee/3483/subview.do",
+      "detailPattern": "/bbs/ee/\\d+/\\d+/artclView\\.do",
+      "mode": "auto",
+      "verifiedOn": "2026-12-09"
+    },
+    {
+      "id": "jbnu-business",
+      "school": "전북대학교",
+      "department": "경영학과",
+      "label": "학과 공지",
+      "url": "https://business.jbnu.ac.kr/business/10593/subview.do",
+      "detailPattern": "/bbs/business/1575/\\d+/artclView\\.do",
+      "mode": "auto",
+      "verifiedOn": "2026-12-09"
+    },
+    {
+      "id": "yonsei-main",
+      "school": "연세대학교",
+      "department": "",
+      "label": "일반공지",
+      "url": "https://www.yonsei.ac.kr/sc/254/subview.do",
+      "detailPattern": "/bbs/sc/58/\\d+/artclView\\.do",
+      "mode": "auto",
+      "verifiedOn": "2026-12-09"
+    },
+    {
+      "id": "yonsei-uc",
+      "school": "연세대학교",
+      "department": "학부대학",
+      "label": "학생공지",
+      "url": "https://uc.yonsei.ac.kr/uc/notice/student-notice.do",
+      "detailPattern": "/uc/notice/student-notice\\.do",
+      "mode": "auto",
+      "verifiedOn": "2026-12-09"
+    },
+    {
+      "id": "pnu-cse",
+      "school": "부산대학교",
+      "department": "정보컴퓨터공학부",
+      "label": "학부 공지",
+      "url": "https://cse.pusan.ac.kr/bbs/cse/2055/artclList.do",
+      "detailPattern": "/bbs/cse/2055/\\d+/artclView\\.do",
+      "mode": "auto",
+      "verifiedOn": "2026-12-09"
+    },
+    {
+      "id": "pnu-student",
+      "school": "부산대학교",
+      "department": "",
+      "label": "학생지원시스템",
+      "url": "https://onestop.pusan.ac.kr/login",
+      "detailPattern": null,
+      "mode": "direct",
+      "verifiedOn": "2026-12-09"
+    },
+    {
+      "id": "snu-uc",
+      "school": "서울대학교",
+      "department": "학부대학",
+      "label": "학생지원 공지",
+      "url": "https://snuc.snu.ac.kr/%EA%B3%B5%EC%A7%80%EC%82%AC%ED%95%AD/?mod=list",
+      "detailPattern": null,
+      "mode": "direct",
+      "verifiedOn": "2026-12-09"
+    },
+    {
+      "id": "korea-main",
+      "school": "고려대학교",
+      "department": "",
+      "label": "일반공지",
+      "url": "https://www.korea.ac.kr/ko/566/subview.do",
+      "detailPattern": "/portalBoard/ko/1/\\d+/portalBoardView\\.do",
+      "mode": "auto",
+      "verifiedOn": "2026-12-09"
+    },
+    {
+      "id": "korea-sis",
+      "school": "고려대학교",
+      "department": "자유전공학부",
+      "label": "학부 공지",
+      "url": "https://sis.korea.ac.kr/sis/join/notice.do",
+      "detailPattern": "/sis/join/notice\\.do",
+      "mode": "auto",
+      "verifiedOn": "2026-12-09"
+    },
+    {
+      "id": "knu-main",
+      "school": "경북대학교",
+      "department": "",
+      "label": "학사공지",
+      "url": "https://search.knu.ac.kr/wbbs/wbbs/bbs/btin/list.action?bbs_cde=1&menu_idx=67",
+      "detailPattern": "/wbbs/wbbs/bbs/btin/view\\.action",
+      "mode": "auto",
+      "verifiedOn": "2026-12-09"
+    },
+    {
+      "id": "kangwon-main",
+      "school": "강원대학교",
+      "department": "",
+      "label": "일반공지",
+      "url": "https://kangwon.ac.kr/ko/bbs/504/list.do",
+      "detailPattern": "/ko/bbs/504/\\d+/artclView\\.do|/ko/bbs/504/\\d+/view\\.do",
+      "mode": "auto",
+      "verifiedOn": "2026-12-09"
+    },
+    {
+      "id": "jnu-sw",
+      "school": "전남대학교",
+      "department": "소프트웨어공학과",
+      "label": "학과 공지",
+      "url": "https://sw.jnu.ac.kr/sw/8250/subview.do",
+      "detailPattern": "/bbs/sw/1038/\\d+/artclView\\.do",
+      "mode": "auto",
+      "verifiedOn": "2026-12-09"
+    },
+    {
+      "id": "jnu-ethics",
+      "school": "전남대학교",
+      "department": "윤리교육과",
+      "label": "학과 공지",
+      "url": "https://ethicsedu.jnu.ac.kr/ethicsedu/15801/subview.do",
+      "detailPattern": "/bbs/ethicsedu/\\d+/\\d+/artclView\\.do",
+      "mode": "auto",
+      "verifiedOn": "2026-12-09"
+    },
+    {
+      "id": "changwon-main",
+      "school": "국립창원대학교",
+      "department": "",
+      "label": "학사안내",
+      "url": "https://www.changwon.ac.kr/haksa/main.do?mi=10979",
+      "detailPattern": null,
+      "mode": "direct",
+      "verifiedOn": "2026-12-09"
+    }
+  ]
+}
