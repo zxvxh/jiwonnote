@@ -1,0 +1,35 @@
+name: Collect registered campus notices
+on:
+  push:
+    branches: [main, 'ai-dev/campus-notices-20261209']
+    paths: ['campus-sources.json','scripts/collect_campus.py','.github/workflows/campus-collect.yml']
+  schedule:
+    - cron: '17 0,12 * * *'
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: campus-collection-${{ github.ref }}
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m scripts.collect_campus
+      - uses: actions/upload-artifact@v4
+        with:
+          name: campus-collection-result
+          path: campus-notices.json
+      - if: github.ref == 'refs/heads/main'
+        run: |
+          git config user.name github-actions
+          git config user.email 41898282+github-actions[bot]@users.noreply.github.com
+          git add campus-notices.json preview/campus-notices.json
+          git diff --cached --quiet && exit 0
+          git commit -m "Refresh campus notice collection"
+          git pull --rebase origin main
+          git push origin HEAD:main
