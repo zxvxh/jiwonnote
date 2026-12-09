@@ -313,6 +313,56 @@ def run():
             receiver.close()
             stage2.close()
             print("PASS legacy profile, max three experience snippets, note copy, instant checklist KPI, compressed code roundtrip, corrupt code safety, configured API path")
+            # Verify actual card geometry, not just the presence of styling.
+            cards=local_page(viewport={"width":1440,"height":1000})
+            mixed={"updated":"2099-01-01T00:00+09:00","items":[
+                {"url":"https://linkareer.com/activity/99000"+str(i),"org":("가상 검증기관의 매우 긴 기관명 부서명 " * 3 if i==0 else "검증기관"),"title":"정렬검증 "+title,"kind":"인턴","tags":tags,"due":deadline,"dueTime":"18:00" if i%2 else "","until":until}
+                for i,(title,tags) in enumerate([
+                    ("마케팅",["전체"]),
+                    ("콘텐츠 마케팅 기획 및 운영 담당자 모집 "+("상세 모집 내용과 긴 공고 제목 "*5),["마케팅","콘텐츠","기획","디자인"]),
+                    ("짧은 공고",[]),
+                    ("디자인 및 연구",["디자인"]),
+                    ("콘텐츠 기획",["기획","마케팅"]),
+                    ("채용 안내",[]),
+                    ("교육 운영",["교육","운영"]),
+                    ("데이터 분석",["데이터"]),
+                    ("행정 지원",[])
+                ])
+            ]}
+            cards.route("**/opportunities.json",lambda route:route.fulfill(json=mixed))
+            cards.goto("http://127.0.0.1:8080/")
+            cards.locator("nav").get_by_role("button",name="공고 찾기",exact=True).click()
+            cards.get_by_placeholder("기업·직무·공고명").fill("정렬검증")
+            cards.wait_for_function("document.querySelectorAll('.op-card').length===9")
+            def geometry():
+                return cards.locator(".op-card").evaluate_all("""els=>els.map(e=>{let b=e.getBoundingClientRect(),p=sel=>{let x=e.querySelector(sel).getBoundingClientRect();return {top:x.top-b.top,height:x.height,left:x.left-b.left,right:x.right-b.left}};return {top:b.top,left:b.left,height:b.height,width:b.width,title:p('.op-title'),tags:p('.op-tags'),date:p('.op-deadline'),actions:p('.op-actions'),button:p('.op-actions button'),link:p('.op-actions a')}})""")
+            def aligned(rows):
+                assert len({round(x["left"]) for x in rows})>=2,rows
+                for field in ["title","tags","date","actions","button"]:
+                    assert max(x[field]["top"] for x in rows)-min(x[field]["top"] for x in rows)<=1,(field,rows)
+                assert max(x["height"] for x in rows)-min(x["height"] for x in rows)<=1,rows
+                assert all(abs(x["button"]["height"]-44)<=1 and x["button"]["right"]<=x["width"] and x["link"]["right"]<=x["button"]["left"] for x in rows),rows
+            aligned(geometry())
+            assert cards.locator(".op-card").first.locator(".op-tags").inner_text()==""
+            cards.get_by_label("희망 직무").select_option("마케팅·콘텐츠")
+            cards.wait_for_function("document.querySelectorAll('.op-match-slot').length===9")
+            assert cards.locator(".op-match-slot.match").count()>0 and cards.locator(".op-match-empty").count()>0
+            aligned(geometry())
+            cards.set_viewport_size({"width":1024,"height":900})
+            cards.wait_for_timeout(150)
+            rows=geometry()
+            if len({round(x["left"]) for x in rows})>=2: aligned(rows)
+            cards.set_viewport_size({"width":390,"height":844})
+            cards.wait_for_timeout(150)
+            rows=geometry()
+            assert len({round(x["left"]) for x in rows})==1,rows
+            assert all(x["button"]["right"]<=x["width"] and x["link"]["right"]<=x["button"]["left"] for x in rows),rows
+            assert cards.evaluate("document.documentElement.scrollWidth <= innerWidth+1")
+            assert cards.locator(".op-title").nth(1).evaluate("e=>e.scrollHeight<=e.clientHeight+1")
+            cards.locator(".op-card").first.get_by_role("button",name="내 지원에 추가").click()
+            cards.locator(".application-drawer").wait_for()
+            cards.close()
+            print("PASS aligned card geometry, mixed title/tag lengths, personalized rows, tablet/mobile no overflow, add action")
             browser.close()
     finally:
         proc.terminate();proc.wait(timeout=10)
