@@ -29,7 +29,11 @@ def run():
         else:raise RuntimeError("API failed to start")
         with sync_playwright() as p:
             browser=p.chromium.launch(headless=True,args=["--no-sandbox"])
-            page=browser.new_page()
+            def local_page(**kwargs):
+                page=browser.new_page(**kwargs)
+                page.route("**/api-config.js",lambda route:route.fulfill(status=200,content_type="application/javascript",body='window.JIWON_NOTICE_API_BASE = "";'))
+                return page
+            page=local_page()
             page.add_init_script('localStorage.setItem("jiwonnote.guide.v2","seen");localStorage.setItem("jiwon.workspace.mode.v2","demo");')
             page.goto("http://127.0.0.1:8080/")
             page.wait_for_function("typeof window.jiwonReadFile === 'function'")
@@ -86,7 +90,7 @@ def run():
             assert "공개 공고 주소 확인 중" not in page.locator("#quick-capture").inner_text()
             print("PASS verified official URL when live API is unavailable")
             # New visitors must not inherit a fictional profile or a school.
-            fresh=browser.new_page(viewport={"width":390,"height":844})
+            fresh=local_page(viewport={"width":390,"height":844})
             fresh.add_init_script('localStorage.setItem("jiwonnote.guide.v2","seen");')
             from datetime import datetime,timedelta
             deadline=(datetime.now()+timedelta(days=3)).date().isoformat()
@@ -120,7 +124,7 @@ def run():
             fresh.close()
             print("PASS neutral mobile discovery, explicit campus selection and clear, evidence-only role matching")
             # First visit without any preseeded browser data, on a phone-size screen.
-            first=browser.new_page(viewport={"width":390,"height":844},accept_downloads=True)
+            first=local_page(viewport={"width":390,"height":844},accept_downloads=True)
             first.goto("http://127.0.0.1:8080/")
             start=first.locator(".empty-start")
             start.wait_for()
@@ -150,7 +154,7 @@ def run():
                 first.get_by_role("button",name="기록 백업(내보내기)",exact=True).click()
             backup=json.loads(info.value.path().read_text(encoding="utf-8"))
             assert backup["space"]=="personal" and len(backup["data"]["entries"])==1
-            other=browser.new_page(viewport={"width":1280,"height":800})
+            other=local_page(viewport={"width":1280,"height":800})
             other.goto("http://127.0.0.1:8080/")
             other.locator(".empty-start").wait_for()
             other.on("dialog",lambda dialog:dialog.accept())
@@ -181,7 +185,7 @@ def run():
             first.close()
             print("PASS clean first visit, explicit demo isolation, first record dashboard reveal, cross-device backup restore, Korean URL failure manual entry")
             # Menu, history, interest chips, real experience snippets and category checklist.
-            workflow=browser.new_page(viewport={"width":390,"height":844})
+            workflow=local_page(viewport={"width":390,"height":844})
             workflow.route("**/opportunities.json",lambda route:route.fulfill(json=fixture))
             workflow.goto("http://127.0.0.1:8080/")
             workflow.locator(".empty-start").wait_for()
@@ -220,7 +224,7 @@ def run():
             workflow.close()
             print("PASS five navigation items, history controls, quick interest filtering, experience snippets, type-specific checklist")
             # Existing personal data (old schema) must open without any forced migration.
-            old=browser.new_page(viewport={"width":390,"height":844})
+            old=local_page(viewport={"width":390,"height":844})
             legacy={"entries":[{"id":"old1","org":"기존 기관","title":"교육 프로그램","stage":"준비 중","due":"","meeting":"","note":"기존 메모","url":""}],"history":[],"experience":""}
             old.add_init_script("localStorage.setItem('jiwon.workspace.v1',"+json.dumps(json.dumps(legacy,ensure_ascii=False))+");")
             old.goto("http://127.0.0.1:8080/")
@@ -235,7 +239,7 @@ def run():
             assert old.evaluate('JSON.parse(localStorage.getItem("jiwon.workspace.v1")).entries[0].note')=="기존 메모"
             old.close()
             # Four matching saved experiences: show exactly three, copy to note, and update preparation KPI instantly.
-            stage2=browser.new_page(viewport={"width":390,"height":844})
+            stage2=local_page(viewport={"width":390,"height":844})
             stage2.goto("http://127.0.0.1:8080/")
             stage2.locator(".empty-start").wait_for()
             stage2.locator("nav").get_by_role("button",name="내 프로필·자료").click()
@@ -272,7 +276,7 @@ def run():
             codeField.wait_for()
             code=codeField.input_value()
             assert code.startswith("JN1.G.") and "\n" not in code
-            receiver=browser.new_page(viewport={"width":1280,"height":800})
+            receiver=local_page(viewport={"width":1280,"height":800})
             receiver.goto("http://127.0.0.1:8080/")
             receiver.locator(".empty-start").wait_for()
             receiver.get_by_role("button",name="백업 코드",exact=True).click()
