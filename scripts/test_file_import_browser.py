@@ -368,6 +368,15 @@ def run():
             assert cards.locator(".op-title").nth(1).evaluate("e=>e.scrollHeight<=e.clientHeight+1")
             cards.locator(".op-card").first.get_by_role("button",name="내 지원에 추가").click()
             cards.locator(".application-drawer").wait_for()
+            panel=cards.locator(".application-drawer .extract").filter(has_text="지원한 공고의 전형 일정")
+            panel.locator(".notice-primary-actions").wait_for()
+            panel.get_by_text("원문 확인 및 직접 가져오기",exact=True).click()
+            for width in [320,390,768,1440]:
+                cards.set_viewport_size({"width":width,"height":900})
+                cards.wait_for_timeout(100)
+                result=panel.locator(".notice-action-row").evaluate_all("""rows=>rows.filter(r=>r.getBoundingClientRect().height>0).map(r=>{const b=r.getBoundingClientRect(),items=[...r.children].map(e=>e.getBoundingClientRect());return {count:items.length,inside:items.every(x=>x.left>=b.left-1&&x.right<=b.right+1),spaced:items.every((a,i)=>items.slice(i+1).every(b=>a.right+7<=b.left||b.right+7<=a.left||a.bottom+7<=b.top||b.bottom+7<=a.top))}})""")
+                assert len(result)>=2 and all(x["inside"] and x["spaced"] for x in result),(width,result)
+            print("PASS notice schedule action spacing at 320,390,768,1440px")
             cards.close()
             print("PASS aligned card geometry, mixed title/tag lengths, personalized rows, tablet/mobile no overflow, add action")
             # Campus menu uses verified fixture data without treating publishing school as eligibility.
