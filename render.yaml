@@ -13,7 +13,11 @@ services:
         value: jiwonnote.db
       - key: ALLOWED_ORIGINS
         value: https://zxvxh.github.io
-      - key: MAIL_SYNC_ENABLED
-        value: "false"
-      - key: MAIL_SYNC_INTERVAL_MINUTES
-        value: "30"
+      - key: APP_SECRET_KEY
+        sync: false
+      - key: LLM_PROVIDER
+        value: gemini
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GEMINI_MODEL
+        sync: false
