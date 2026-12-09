@@ -1,2 +1,3 @@
-// Public notice API on Render. Local fallback remains available when the API is unavailable.
-window.JIWON_NOTICE_API_BASE = "https://jiwonnote-live.onrender.com";
+// Public URL only. Never put an API key, owner token, or IMAP password here.
+window.JIWON_NOTICE_API_BASE = 'https://jiwonnote-live.onrender.com';
+window.JIWON_AGENT_API_BASE = window.JIWON_NOTICE_API_BASE;

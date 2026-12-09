@@ -3,7 +3,17 @@ services:
     name: jiwonnote-live
     runtime: python
     plan: free
-    buildCommand: python -m unittest discover -s scripts -p "test_*.py"
+    buildCommand: pip install -r requirements.txt && python -m unittest discover -s scripts -p "test_*.py"
     startCommand: python server.py
     healthCheckPath: /api/health
     autoDeployTrigger: checksPass
+
+    envVars:
+      - key: DB_PATH
+        value: jiwonnote.db
+      - key: ALLOWED_ORIGINS
+        value: https://zxvxh.github.io
+      - key: MAIL_SYNC_ENABLED
+        value: "false"
+      - key: MAIL_SYNC_INTERVAL_MINUTES
+        value: "30"
