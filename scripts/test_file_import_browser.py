@@ -6,6 +6,7 @@ import sys
 import time
 import urllib.request
 import zipfile
+from datetime import datetime,timedelta
 from pathlib import Path
 
 ROOT=Path(__file__).resolve().parents[1]
@@ -70,7 +71,7 @@ def run():
             print("PASS legacy HWP conversion guidance")
             # Mock only the public upstream response at the browser boundary to verify URL-to-draft wiring.
             def mock_notice(route):
-                route.fulfill(status=200,content_type="application/json",body=json.dumps({"ok":True,"notice":{"org":"가상 공단","title":"신규 사무직 채용 공고","url":"https://job.alio.go.kr/recruitview.do?idx=999999","due":"2027-01-15","schedule":[],"status":"public_body_checked","checkedAt":"2026-12-07T04:00:00+09:00"}},ensure_ascii=False))
+                route.fulfill(status=200,content_type="application/json",body=json.dumps({"ok":True,"notice":{"org":"가상 공단","title":"신규 사무직 채용 공고","url":"https://job.alio.go.kr/recruitview.do?idx=999999","due":"2027-01-15","schedule":[],"status":"public_body_checked","checkedAt":datetime.now().astimezone().isoformat()}},ensure_ascii=False))
             page.route("**/api/analyze",mock_notice)
             page.locator('#quick-capture textarea').fill("https://job.alio.go.kr/recruitview.do?idx=999999")
             page.locator('#quick-capture').get_by_role("button",name="바로 분석").click()
@@ -80,6 +81,13 @@ def run():
             assert "공개 공고 주소 확인 중" not in page.locator("#quick-capture").inner_text()
             print("PASS URL-to-draft integration (fixture API response)")
             # Public verified fallback must still work when the upstream API is down.
+            # Fixture is rechecked at test time, not a claim of a fresh real-world verification.
+            verified_fixture=json.loads((ROOT/"official-verified.json").read_text(encoding="utf-8"))
+            for item in verified_fixture["items"]:
+                item["checkedAt"]=datetime.now().astimezone().isoformat()
+            page.route("**/official-verified.json",lambda route:route.fulfill(json=verified_fixture))
+            page.reload()
+            page.locator("#quick-capture").wait_for()
             page.route("**/api/analyze",lambda route:route.fulfill(status=503,content_type="application/json",body='{"ok":false,"error":"upstream_unavailable"}'))
             page.locator('#quick-capture textarea').fill("https://job.alio.go.kr/recruitview.do?idx=307610")
             page.locator('#quick-capture').get_by_role("button",name="바로 분석").click()
@@ -92,7 +100,6 @@ def run():
             # New visitors must not inherit a fictional profile or a school.
             fresh=local_page(viewport={"width":390,"height":844})
             fresh.add_init_script('localStorage.setItem("jiwonnote.guide.v2","seen");')
-            from datetime import datetime,timedelta
             deadline=(datetime.now()+timedelta(days=3)).date().isoformat()
             until=int((time.time()+3*86400)*1000)
             fixture={"updated":"2099-01-01T00:00+09:00","items":[
