@@ -25,11 +25,13 @@ jobs:
           python-version: '3.12'
       - run: pip install -r requirements.txt
       - run: python -m unittest discover -s scripts -p 'test_*.py'
+      - run: node --check agent-client.js
       - run: python patch_frontend.py
       - run: git diff --exit-code -- index.html preview/index.html preview/agent-client.js preview/api-config.js
       - run: pip install playwright
       - run: playwright install --with-deps chromium
       - run: python scripts/test_file_import_browser.py
+      - run: python scripts/test_multiuser_browser.py
   collect:
     if: github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || github.event_name == 'push')
     needs: qa
