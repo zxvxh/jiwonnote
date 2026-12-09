@@ -1,0 +1,49 @@
+name: Verify deployed Render notice API
+on:
+  push:
+    branches: ['ai-dev/connect-render-20261209']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          python - <<'PY'
+          import json, urllib.request, urllib.error, time
+          base="https://jiwonnote-live.onrender.com"
+          origin="https://zxvxh.github.io"
+          def request(path, method="GET", payload=None, headers=None):
+              data=json.dumps(payload).encode() if payload is not None else None
+              req=urllib.request.Request(base+path, data=data, method=method, headers=headers or {})
+              try:
+                  resp=urllib.request.urlopen(req,timeout=85)
+              except urllib.error.HTTPError as error:
+                  resp=error
+              with resp:
+                  return resp.status,{key.lower():value for key,value in resp.headers.items()},resp.read()
+          status,h,body=request("/api/health")
+          assert status==200 and json.loads(body)["ok"] is True,(status,body)
+          print("PASS deployed API health",body.decode())
+          status,h,body=request("/api/analyze","OPTIONS",headers={"Origin":origin,"Access-Control-Request-Method":"POST","Access-Control-Request-Headers":"content-type"})
+          assert status==204 and h.get("access-control-allow-origin")==origin,(status,h)
+          print("PASS deployed CORS preflight")
+          headers={"Origin":origin,"Content-Type":"application/json"}
+          status,h,body=request("/api/analyze","POST",{"url":"http://127.0.0.1/"},headers)
+          assert status==422 and not json.loads(body)["ok"] and h.get("access-control-allow-origin")==origin,(status,body)
+          print("PASS deployed URL security rejection")
+          # Official public notice: upstream restrictions are reported, never treated as successful extraction.
+          status,h,body=request("/api/analyze","POST",{"url":"https://job.alio.go.kr/recruitview.do?idx=307610"},headers)
+          result=json.loads(body)
+          assert h.get("access-control-allow-origin")==origin,(status,h)
+          if result.get("ok"):
+              notice=result["notice"]
+              assert notice.get("title") and notice.get("org"),notice
+              print("PASS live notice extraction",json.dumps(notice,ensure_ascii=False))
+          else:
+              assert status in (422,429,503),(status,result)
+              print("UPSTREAM_LIMITATION",status,result.get("error"))
+          PY
