@@ -336,22 +336,29 @@ def run():
             cards.wait_for_function("document.querySelectorAll('.op-card').length===9")
             def geometry():
                 return cards.locator(".op-card").evaluate_all("""els=>els.map(e=>{let b=e.getBoundingClientRect(),p=sel=>{let x=e.querySelector(sel).getBoundingClientRect();return {top:x.top-b.top,height:x.height,left:x.left-b.left,right:x.right-b.left}};return {top:b.top,left:b.left,height:b.height,width:b.width,title:p('.op-title'),tags:p('.op-tags'),date:p('.op-deadline'),actions:p('.op-actions'),button:p('.op-actions button'),link:p('.op-actions a')}})""")
-            def aligned(rows):
+            def aligned(rows,personalized=False):
                 assert len({round(x["left"]) for x in rows})>=2,rows
-                for field in ["title","tags","date","actions","button"]:
+                for field in ["title","tags","date"]:
                     assert max(x[field]["top"] for x in rows)-min(x[field]["top"] for x in rows)<=1,(field,rows)
-                assert max(x["height"] for x in rows)-min(x["height"] for x in rows)<=1,rows
-                assert all(abs(x["button"]["height"]-44)<=1 and x["button"]["right"]<=x["width"] and x["link"]["right"]<=x["button"]["left"] for x in rows),rows
+                for top in {round(x["top"]) for x in rows}:
+                    group=[x for x in rows if round(x["top"])==top]
+                    for field in ["actions","button"]:
+                        assert max(x[field]["top"] for x in group)-min(x[field]["top"] for x in group)<=1,(field,group)
+                    assert max(x["height"] for x in group)-min(x["height"] for x in group)<=1,group
+                assert max(x["height"] for x in rows)<=(315 if personalized else 245),rows
+                assert all(abs(x["button"]["height"]-40)<=1 and x["button"]["right"]<=x["width"] and x["link"]["right"]<=x["button"]["left"] for x in rows),rows
             aligned(geometry())
             assert cards.locator(".op-card").first.locator(".op-tags").inner_text()==""
             cards.get_by_label("희망 직무").select_option("마케팅·콘텐츠")
             cards.wait_for_function("document.querySelectorAll('.op-match-slot').length===9")
             assert cards.locator(".op-match-slot.match").count()>0 and cards.locator(".op-match-empty").count()>0
-            aligned(geometry())
+            assert cards.locator(".op-match-empty").first.evaluate("e=>e.getBoundingClientRect().height") == 0
+            aligned(geometry(),personalized=True)
+            print("PASS compact card height bounds and zero empty matching slot", [round(x["height"]) for x in geometry()])
             cards.set_viewport_size({"width":1024,"height":900})
             cards.wait_for_timeout(150)
             rows=geometry()
-            if len({round(x["left"]) for x in rows})>=2: aligned(rows)
+            if len({round(x["left"]) for x in rows})>=2: aligned(rows,personalized=True)
             cards.set_viewport_size({"width":390,"height":844})
             cards.wait_for_timeout(150)
             rows=geometry()
