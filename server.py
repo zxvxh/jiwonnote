@@ -20,7 +20,8 @@ from bs4 import BeautifulSoup
 from apscheduler.schedulers.background import BackgroundScheduler
 from fastapi import FastAPI, HTTPException, Depends, Header, Response
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.exceptions import RequestValidationError
 from pydantic import BaseModel, Field, ValidationError
 from cryptography.fernet import Fernet, InvalidToken
 from scripts import notice_api as legacy
@@ -294,7 +295,6 @@ def sync_mail(uid):
                 try:
                     quota(uid,'mail_ai',20,100)
                     result=llm(MailResult,'실제 수신자의 전형 결과만 분류한다. 일반 모집 홍보나 예시는 null. 근거 문구를 그대로 인용. 일정은 명시된 날짜·시간·시간대가 모두 있을 때만 ISO 8601로 반환.',text)
-                    sender=parseaddr(str(msg.get('From','')))[1].rpartition('@')[2]
                     with db() as c: outcome=process_mail(c,uid,mid,result,text)
                     stats[outcome]+=1
                 except HTTPException: stats['failed']+=1
@@ -326,8 +326,17 @@ async def lifespan(app):
 app=FastAPI(lifespan=lifespan,docs_url=None,redoc_url=None,openapi_url=None)
 app.add_middleware(CORSMiddleware,allow_origins=[x.strip() for x in os.getenv('ALLOWED_ORIGINS','https://zxvxh.github.io').split(',') if x.strip()],allow_credentials=False,allow_methods=['GET','POST','PUT','DELETE','OPTIONS'],allow_headers=['Content-Type','Authorization','If-Match'])
 
+@app.exception_handler(RequestValidationError)
+async def invalid_input(request,exc):
+    # Pydantic's default errors can echo submitted credentials.
+    return JSONResponse({'detail':'입력 형식을 확인하세요.'},status_code=422)
+
 @app.middleware('http')
 async def headers(request,call_next):
+    if request.method in ('POST','PUT'):
+        try: size=int(request.headers.get('content-length','0'))
+        except ValueError: size=999999
+        if size>150000: return JSONResponse({'detail':'입력 크기 제한을 초과했습니다.'},status_code=413)
     response=await call_next(request); response.headers['Cache-Control']='no-store'; response.headers['X-Content-Type-Options']='nosniff'; response.headers['Referrer-Policy']='no-referrer'; return response
 
 @app.get('/api/health')
@@ -414,6 +423,8 @@ def connect_mail(body: MailConnection,uid: str=Depends(user)):
                 if m.select('INBOX',readonly=True)[0]!='OK': fail(502,'받은편지함을 열 수 없습니다.')
         except (imaplib.IMAP4.error,OSError): fail(502,'메일 연결 실패 · IMAP 허용 및 앱 비밀번호를 확인하세요.')
         with db() as c:
+            c.execute('BEGIN IMMEDIATE')
+            if not c.execute('SELECT 1 FROM mail_connections WHERE user_token=?',(uid,)).fetchone() and c.execute('SELECT count(*) FROM mail_connections').fetchone()[0]>=50: fail(429,'현재 메일 연결 한도에 도달했습니다.')
             c.execute('DELETE FROM processed_mails_v3 WHERE user_token=?',(uid,))
             c.execute('DELETE FROM mail_candidates_v3 WHERE user_token=?',(uid,))
             c.execute('INSERT OR REPLACE INTO mail_connections VALUES (?,?,?,?,?,NULL,NULL)',(uid,provider,address,encrypted,now()))
