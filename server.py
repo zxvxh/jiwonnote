@@ -1,8 +1,8 @@
-"""JiwonNote owner-scoped agent. Keep scripts/notice_api.py from existing repo."""
+"""JiwonNote multi-user agent. Keep scripts/notice_api.py from existing repo."""
 # Preserve guest mode if the existing Render build command has not installed dependencies.
 if __name__ == '__main__':
     import importlib.util, runpy
-    if any(importlib.util.find_spec(name) is None for name in ('fastapi','uvicorn','pydantic','requests','bs4','apscheduler')):
+    if any(importlib.util.find_spec(name) is None for name in ('fastapi','uvicorn','pydantic','requests','bs4','apscheduler','cryptography')):
         print('Agent dependencies missing; serving legacy public API. Set Render build command to install requirements.txt.', flush=True)
         runpy.run_module('server_legacy', run_name='__main__')
         raise SystemExit(0)
@@ -22,14 +22,18 @@ from fastapi import FastAPI, HTTPException, Depends, Header, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field, ValidationError
+from cryptography.fernet import Fernet, InvalidToken
 from scripts import notice_api as legacy
 
 ROOT = Path(__file__).resolve().parent
 KST = ZoneInfo('Asia/Seoul')
 DB = Path(os.getenv('DB_PATH', 'jiwonnote.db'))
-OWNER = os.getenv('JIWON_OWNER_TOKEN', '')
-MAIL_ON = os.getenv('MAIL_SYNC_ENABLED', 'false').lower() == 'true'
-TRUSTED = {x.strip().lower() for x in os.getenv('TRUSTED_MAIL_DOMAINS','').split(',') if x.strip()}
+MAIL_HOSTS = {'naver': ('imap.naver.com', {'naver.com'}), 'gmail': ('imap.gmail.com', {'gmail.com','googlemail.com'}), 'daum': ('imap.daum.net', {'daum.net','hanmail.net'}), 'yahoo': ('imap.mail.yahoo.com', {'yahoo.com','ymail.com','rocketmail.com'})}
+# No user-supplied host or arbitrary network connection.
+def cipher():
+    try: return Fernet(os.environ.get('APP_SECRET_KEY','').encode())
+    except (ValueError, TypeError): fail(503,'메일 암호화 설정이 필요합니다.')
+
 KEYWORDS = re.compile(r'지원|채용|합격|불합격|면접|서류|공모전|application|interview|recruit', re.I)
 STAGES = ('준비 중','지원 완료','서류 합격','면접 예정','최종 합격','불합격','취소','종료')
 TYPES = Literal['인턴','채용','공모전','대외활동','교육','동아리','기타']
@@ -41,10 +45,10 @@ MAIL_BATCH = 30
 def now(): return dt.datetime.now(dt.timezone.utc).isoformat(timespec='microseconds')
 def fail(code, message): raise HTTPException(code, detail=message)
 
-def owner(authorization: str = Header(default='')):
-    if len(OWNER) < 32: fail(503,'개인 서버 인증이 설정되지 않았습니다.')
-    if not secrets.compare_digest(authorization.encode(), ('Bearer '+OWNER).encode()):
-        fail(401,'개인 서버 인증이 필요합니다.')
+def user(authorization: str = Header(default='')):
+    # 256-bit browser capability. Never store or return the bearer itself.
+    if not re.fullmatch(r'Bearer [0-9a-f]{64}',authorization): fail(401,'사용자 세션이 필요합니다.')
+    return hashlib.sha256(authorization[7:].encode()).hexdigest()
 
 @contextmanager
 def db():
@@ -58,25 +62,56 @@ def init():
     DB.parent.mkdir(parents=True, exist_ok=True)
     with db() as c:
         c.execute('PRAGMA journal_mode=WAL')
-        c.executescript('''
-        CREATE TABLE IF NOT EXISTS applications (
-          id TEXT PRIMARY KEY, org TEXT NOT NULL, title TEXT NOT NULL,
-          category TEXT NOT NULL, status TEXT NOT NULL, deadline TEXT,
-          next_event_at TEXT, memo TEXT NOT NULL, source_url TEXT NOT NULL,
-          updated_at TEXT NOT NULL, revision INTEGER NOT NULL DEFAULT 1,
-          deleted INTEGER NOT NULL DEFAULT 0, auto_updated_at TEXT, mail_event_at TEXT,
-          action_needed TEXT, evidence_quote TEXT);
-        CREATE TABLE IF NOT EXISTS processed_mail (message_id TEXT PRIMARY KEY, processed_at TEXT NOT NULL);
-        CREATE TABLE IF NOT EXISTS mail_candidates (id TEXT PRIMARY KEY, data TEXT NOT NULL, created_at TEXT NOT NULL);
-        CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
-        ''')
+        # New tables intentionally do not import old owner-scoped records.
+        c.executescript("""
+        CREATE TABLE IF NOT EXISTS applications_v3 (
+          user_token TEXT NOT NULL, id TEXT NOT NULL, org TEXT NOT NULL, title TEXT NOT NULL,
+          category TEXT NOT NULL, status TEXT NOT NULL, deadline TEXT, next_event_at TEXT,
+          memo TEXT NOT NULL, source_url TEXT NOT NULL, updated_at TEXT NOT NULL,
+          revision INTEGER NOT NULL DEFAULT 1, deleted INTEGER NOT NULL DEFAULT 0,
+          auto_updated_at TEXT, mail_event_at TEXT, action_needed TEXT, evidence_quote TEXT,
+          PRIMARY KEY(user_token,id));
+        CREATE TABLE IF NOT EXISTS mail_connections (
+          user_token TEXT PRIMARY KEY, provider TEXT NOT NULL, address TEXT NOT NULL,
+          encrypted_password BLOB NOT NULL, connected_at TEXT NOT NULL, last_sync_at TEXT, stats TEXT);
+        CREATE TABLE IF NOT EXISTS processed_mails_v3 (
+          user_token TEXT NOT NULL, message_id TEXT NOT NULL, processed_at TEXT NOT NULL,
+          PRIMARY KEY(user_token,message_id));
+        CREATE TABLE IF NOT EXISTS mail_candidates_v3 (
+          user_token TEXT NOT NULL, id TEXT NOT NULL, data TEXT NOT NULL, created_at TEXT NOT NULL,
+          PRIMARY KEY(user_token,id));
+        CREATE TABLE IF NOT EXISTS quotas_v3 (
+          scope TEXT NOT NULL, kind TEXT NOT NULL, bucket INTEGER NOT NULL, count INTEGER NOT NULL,
+          PRIMARY KEY(scope,kind,bucket));
+        """)
 
-def stamp(c, key, value):
-    c.execute('INSERT INTO settings VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value',(key,value))
+def quota(uid,kind,per_user,global_limit,seconds=3600):
+    bucket=int(time.time())//seconds
+    with db() as c:
+        c.execute('BEGIN IMMEDIATE')
+        c.execute('DELETE FROM quotas_v3 WHERE kind=? AND bucket<?',(kind,bucket-2))
+        for scope,limit in ((uid,per_user),('global',global_limit)):
+            row=c.execute('SELECT count FROM quotas_v3 WHERE scope=? AND kind=? AND bucket=?',(scope,kind,bucket)).fetchone()
+            if row and row[0]>=limit: fail(429,'이용량 제한에 도달했습니다. 잠시 후 다시 시도해 주세요.')
+            c.execute('INSERT INTO quotas_v3 VALUES (?,?,?,1) ON CONFLICT(scope,kind,bucket) DO UPDATE SET count=count+1',(scope,kind,bucket))
 
-def read_stamp(c,key):
-    r=c.execute('SELECT value FROM settings WHERE key=?',(key,)).fetchone()
-    return r[0] if r else None
+def public_row(row):
+    return {k:row[k] for k in row.keys() if k!='user_token'}
+
+class MailConnection(BaseModel):
+    provider: Literal['naver','gmail','daum','yahoo','auto']
+    address: str = Field(min_length=3,max_length=254)
+    password: str = Field(min_length=1,max_length=256)
+    consent: Literal[True]
+
+def resolve_mail(provider,address):
+    address=address.strip().lower()
+    if not re.fullmatch(r'[^@\s]+@[^@\s]+',address): fail(422,'이메일 주소를 확인하세요.')
+    domain=address.rsplit('@',1)[1]
+    if provider=='auto':
+        provider=next((p for p,(_,domains) in MAIL_HOSTS.items() if domain in domains),'')
+    if provider not in MAIL_HOSTS or domain not in MAIL_HOSTS[provider][1]: fail(422,'지원하는 메일 도메인만 연결할 수 있습니다.')
+    return provider,address,MAIL_HOSTS[provider][0]
 
 class Application(BaseModel):
     id: str = Field(min_length=1,max_length=100)
@@ -194,49 +229,45 @@ def mail_datetime(value):
     # Do not invent a time zone for ambiguous values in model output.
     return value.astimezone(KST).isoformat() if value and value.tzinfo else None
 
-def process_mail(c, message_id, result, text, sender, received):
+def process_mail(c, uid, message_id, result, text):
     c.execute('BEGIN IMMEDIATE')
-    if c.execute('SELECT 1 FROM processed_mail WHERE message_id=?',(message_id,)).fetchone(): return 'duplicate'
-    matches=[r for r in c.execute('SELECT * FROM applications WHERE deleted=0') if norm(r['org'])==norm(result.org) and norm(r['title'])==norm(result.title) and result.org and result.title]
-    status=result.detected_status
+    if c.execute('SELECT 1 FROM processed_mails_v3 WHERE user_token=? AND message_id=?',(uid,message_id)).fetchone(): return 'duplicate'
+    matches=[r for r in c.execute('SELECT * FROM applications_v3 WHERE user_token=? AND deleted=0',(uid,)) if norm(r['org'])==norm(result.org) and norm(r['title'])==norm(result.title) and result.org and result.title]
+    # Never trust the sender or model alone: review all proposed changes.
     evidence=present(result.evidence_quote,text)
-    # A domain allowlist is an extra guard, not independent proof of sender identity.
-    trusted=sender.lower() in TRUSTED
-    event=mail_datetime(result.next_event_at) if present(result.event_evidence,text) else None
-    row=matches[0] if len(matches)==1 else None
-    auto=False
-    if row and trusted and evidence and status and row['status'] not in ('최종 합격','불합격','취소','종료'):
-        old=STAGES.index(row['status']); new=STAGES.index(status)
-        # Irreversible decisions require review; old messages must not undo newer manual changes.
-        # A manually edited record is considered newer unless its timestamp predates delivery.
-        if status not in ('최종 합격','불합격') and new>=old and received>row['updated_at'] and (not event or status=='면접 예정') and (not event or not row['next_event_at'] or event==row['next_event_at']):
-            ts=now(); c.execute('''UPDATE applications SET status=?, next_event_at=COALESCE(?,next_event_at), revision=revision+1,
-               updated_at=?, auto_updated_at=?, mail_event_at=?, action_needed=?, evidence_quote=? WHERE id=?''',
-               (status,event,ts,ts,received,result.action_needed,result.evidence_quote,row['id'])); auto=True
-    if not auto and (status or result.org or result.title):
-        data=result.model_dump(mode='json'); data['next_event_at']=event
-        data['matched_id']=row['id'] if row else None; data['evidence_verified']=evidence
-        data['reason']='자동 변경 조건 미충족 · 원문 확인 필요'
-        c.execute('INSERT OR IGNORE INTO mail_candidates VALUES (?,?,?)',(message_id,json.dumps(data,ensure_ascii=False),now()))
-    c.execute('INSERT INTO processed_mail VALUES (?,?)',(message_id,now()))
-    return 'updated' if auto else 'candidate' if status or result.org or result.title else 'skipped'
+    if result.detected_status and evidence:
+        data=result.model_dump(mode='json')
+        data['next_event_at']=mail_datetime(result.next_event_at) if present(result.event_evidence,text) else None
+        data['matched_id']=matches[0]['id'] if len(matches)==1 else None
+        data['evidence_verified']=True
+        data['reason']='메일 원문 확인 후 반영'
+        c.execute('INSERT OR IGNORE INTO mail_candidates_v3 VALUES (?,?,?,?)',(uid,message_id,json.dumps(data,ensure_ascii=False),now()))
+        outcome='candidate'
+    else: outcome='skipped'
+    c.execute('INSERT INTO processed_mails_v3 VALUES (?,?,?)',(uid,message_id,now()))
+    return outcome
 
-def sync_mail():
-    if not MAIL_ON or not all(os.getenv(k) for k in ('IMAP_HOST','IMAP_EMAIL','IMAP_PASSWORD')): fail(409,'메일 연동 및 정보 전송 동의 설정을 확인해 주세요.')
-    if len(OWNER)<32: fail(503,'개인 서버 인증 설정이 필요합니다.')
+def sync_mail(uid):
+    quota(uid,'mail',4,30)
     if not MAIL_LOCK.acquire(blocking=False): fail(409,'메일 동기화 진행 중입니다.')
     stats={'updated':0,'candidate':0,'duplicate':0,'skipped':0,'failed':0}
     try:
-        with imaplib.IMAP4_SSL(os.environ['IMAP_HOST'],int(os.getenv('IMAP_PORT','993')),ssl_context=ssl.create_default_context(),timeout=15) as m:
-            m.login(os.environ['IMAP_EMAIL'],os.environ['IMAP_PASSWORD']); m.select('INBOX',readonly=True)
+        with db() as c: conn=c.execute('SELECT * FROM mail_connections WHERE user_token=?',(uid,)).fetchone()
+        if not conn: fail(409,'먼저 내 메일을 연결해 주세요.')
+        try: password=cipher().decrypt(conn['encrypted_password']).decode()
+        except InvalidToken: fail(409,'암호화 키가 변경되었습니다. 메일을 다시 연결해 주세요.')
+        host=MAIL_HOSTS[conn['provider']][0]
+        with imaplib.IMAP4_SSL(host,993,ssl_context=ssl.create_default_context(),timeout=15) as m:
+            m.login(conn['address'],password)
+            if m.select('INBOX',readonly=True)[0]!='OK': fail(502,'받은편지함을 열 수 없습니다.')
             since=(dt.datetime.now(KST)-dt.timedelta(days=7)).strftime('%d-%b-%Y')
             typ,data=m.uid('search',None,'SINCE',since)
             if typ!='OK': raise RuntimeError('search')
-            considered=0
-            for uid in reversed(data[0].split()):
-                if considered>=MAIL_BATCH: break
+            considered=0; started=time.monotonic()
+            for mail_uid in reversed(data[0].split()[-150:]):
+                if considered>=8 or time.monotonic()-started>80: break
                 # Fetch bounded headers first; avoid large attachments and already processed messages.
-                typ,parts=m.uid('fetch',uid,'(RFC822.SIZE BODY.PEEK[HEADER.FIELDS (MESSAGE-ID DATE FROM SUBJECT)])')
+                typ,parts=m.uid('fetch',mail_uid,'(RFC822.SIZE BODY.PEEK[HEADER.FIELDS (MESSAGE-ID DATE FROM SUBJECT)])')
                 if typ!='OK': continue
                 packet=next((p for p in parts if isinstance(p,tuple)),None)
                 if not packet: continue
@@ -251,39 +282,46 @@ def sync_mail():
                 if not raw_id: continue
                 mid=hashlib.sha256(raw_id.encode()).hexdigest()
                 with db() as c:
-                    if c.execute('SELECT 1 FROM processed_mail WHERE message_id=?',(mid,)).fetchone(): continue
-                typ,parts=m.uid('fetch',uid,'(BODY.PEEK[])')
+                    if c.execute('SELECT 1 FROM processed_mails_v3 WHERE user_token=? AND message_id=?',(uid,mid)).fetchone(): continue
+                typ,parts=m.uid('fetch',mail_uid,'(BODY.PEEK[])')
                 raw=next((p[1] for p in parts if isinstance(p,tuple)),None)
                 if typ!='OK' or not raw: continue
                 msg=email.message_from_bytes(raw,policy=policy.default); text=str(msg.get('Subject',''))+'\n'+mail_body(msg)
                 if not KEYWORDS.search(text):
-                    with db() as c: c.execute('INSERT OR IGNORE INTO processed_mail VALUES (?,?)',(mid,now()))
+                    with db() as c: c.execute('INSERT OR IGNORE INTO processed_mails_v3 VALUES (?,?,?)',(uid,mid,now()))
                     continue
                 considered+=1
                 try:
+                    quota(uid,'mail_ai',20,100)
                     result=llm(MailResult,'실제 수신자의 전형 결과만 분류한다. 일반 모집 홍보나 예시는 null. 근거 문구를 그대로 인용. 일정은 명시된 날짜·시간·시간대가 모두 있을 때만 ISO 8601로 반환.',text)
                     sender=parseaddr(str(msg.get('From','')))[1].rpartition('@')[2]
-                    with db() as c: outcome=process_mail(c,mid,result,text,sender,received.isoformat(timespec='microseconds'))
+                    with db() as c: outcome=process_mail(c,uid,mid,result,text)
                     stats[outcome]+=1
                 except HTTPException: stats['failed']+=1
         with db() as c:
-            stamp(c,'last_sync_at',now()); stamp(c,'last_sync_stats',json.dumps(stats))
+            c.execute('UPDATE mail_connections SET last_sync_at=?,stats=? WHERE user_token=?',(now(),json.dumps(stats),uid))
         return stats
     except (imaplib.IMAP4.error,OSError,RuntimeError): fail(502,'메일 서버 연결 또는 인증에 실패했습니다.')
     finally: MAIL_LOCK.release()
 
 def scheduled_sync():
-    try: sync_mail()
-    except Exception: pass  # Do not print sensitive email or exception payloads.
+    # Oldest first; bounded per tick. Only accounts with explicit consent are stored.
+    with db() as c:
+        rows=c.execute('SELECT user_token FROM mail_connections ORDER BY COALESCE(last_sync_at,connected_at) LIMIT 3').fetchall()
+    for row in rows:
+        try: sync_mail(row['user_token'])
+        except Exception:
+            with db() as c: c.execute('UPDATE mail_connections SET last_sync_at=?,stats=? WHERE user_token=?',(now(),'{"failed":1}',row['user_token']))
 
 @asynccontextmanager
 async def lifespan(app):
     init(); scheduler=BackgroundScheduler(timezone=KST)
-    if MAIL_ON and len(OWNER)>=32:
-        scheduler.add_job(scheduled_sync,'interval',minutes=max(5,int(os.getenv('MAIL_SYNC_INTERVAL_MINUTES','30'))),max_instances=1,coalesce=True)
+    if os.getenv('APP_SECRET_KEY'):
+        scheduler.add_job(scheduled_sync,'interval',minutes=30,max_instances=1,coalesce=True)
         scheduler.start()
-    yield
-    if scheduler.running: scheduler.shutdown(wait=False)
+    try: yield
+    finally:
+        if scheduler.running: scheduler.shutdown(wait=False)
 
 app=FastAPI(lifespan=lifespan,docs_url=None,redoc_url=None,openapi_url=None)
 app.add_middleware(CORSMiddleware,allow_origins=[x.strip() for x in os.getenv('ALLOWED_ORIGINS','https://zxvxh.github.io').split(',') if x.strip()],allow_credentials=False,allow_methods=['GET','POST','PUT','DELETE','OPTIONS'],allow_headers=['Content-Type','Authorization','If-Match'])
@@ -293,7 +331,10 @@ async def headers(request,call_next):
     response=await call_next(request); response.headers['Cache-Control']='no-store'; response.headers['X-Content-Type-Options']='nosniff'; response.headers['Referrer-Policy']='no-referrer'; return response
 
 @app.get('/api/health')
-def health(): return {'ok':True,'schema':2,'agent':len(OWNER)>=32,'hosts':sorted(legacy.RULES)}
+def health():
+    try: cipher(); mail_ready=True
+    except HTTPException: mail_ready=False
+    return {'ok':True,'schema':3,'agent':True,'mail_ready':mail_ready,'hosts':sorted(legacy.RULES)}
 
 @app.post('/api/analyze')
 def old_analyze(body: URLInput):
@@ -302,61 +343,108 @@ def old_analyze(body: URLInput):
     except ValueError as e: return Response(json.dumps({'ok':False,'error':str(e)[:100]}),status_code=429 if str(e) in ('busy','rate_limited') else 422,media_type='application/json')
     except Exception: return Response('{"ok":false,"error":"upstream_unavailable"}',status_code=503,media_type='application/json')
 
-@app.post('/api/analyze-url',dependencies=[Depends(owner)])
-def analyze_url(body: URLInput):
+@app.post('/api/analyze-url')
+def analyze_url(body: URLInput, uid: str=Depends(user)):
+    quota(uid,'notice',10,80)
     url,text=fetch_notice(body.url); return {'ok':True,**analyze_text(text).model_dump(mode='json'),'source_url':url}
 
-@app.post('/api/analyze-text',dependencies=[Depends(owner)])
-def analyze_paste(body: TextInput): return {'ok':True,**analyze_text(body.text).model_dump(mode='json')}
+@app.post('/api/analyze-text')
+def analyze_paste(body: TextInput, uid: str=Depends(user)):
+    quota(uid,'notice',10,80)
+    return {'ok':True,**analyze_text(body.text).model_dump(mode='json')}
 
-@app.get('/api/applications',dependencies=[Depends(owner)])
-def list_apps():
-    with db() as c: return {'applications':[dict(r) for r in c.execute('SELECT * FROM applications ORDER BY updated_at DESC')]}
+@app.get('/api/applications')
+def list_apps(uid: str=Depends(user)):
+    with db() as c: return {'applications':[public_row(r) for r in c.execute('SELECT * FROM applications_v3 WHERE user_token=? ORDER BY updated_at DESC',(uid,))]}
 
-@app.get('/api/applications/{id}',dependencies=[Depends(owner)])
-def get_app(id: str):
+@app.get('/api/applications/{id}')
+def get_app(id: str,uid: str=Depends(user)):
     with db() as c:
-        r=c.execute('SELECT * FROM applications WHERE id=? AND deleted=0',(id,)).fetchone()
+        r=c.execute('SELECT * FROM applications_v3 WHERE user_token=? AND id=? AND deleted=0',(uid,id)).fetchone()
         if not r: fail(404,'기록이 없습니다.')
-        return dict(r)
+        return public_row(r)
 
-def write_app(body,id=None):
+def write_app(body,uid,id=None):
     a=body.application.model_dump(mode='json'); rid=a.pop('id')
     if id is not None and id!=rid: fail(400,'기록 ID가 일치하지 않습니다.')
     with db() as c:
-        c.execute('BEGIN IMMEDIATE'); row=c.execute('SELECT * FROM applications WHERE id=?',(rid,)).fetchone()
-        if row and (row['deleted'] or row['revision']!=body.expected_revision) or not row and body.expected_revision!=0: fail(409,'다른 곳에서 수정된 기록입니다. 다시 확인해 주세요.')
+        c.execute('BEGIN IMMEDIATE')
+        row=c.execute('SELECT * FROM applications_v3 WHERE user_token=? AND id=?',(uid,rid)).fetchone()
+        if (row and (row['deleted'] or row['revision']!=body.expected_revision)) or (not row and body.expected_revision!=0): fail(409,'다른 곳에서 수정된 기록입니다. 다시 확인해 주세요.')
         fields=list(a); vals=list(a.values()); ts=now()
         if row:
-            c.execute('UPDATE applications SET '+','.join(k+'=?' for k in fields)+', updated_at=?, revision=revision+1, auto_updated_at=NULL WHERE id=?',(*vals,ts,rid))
-        else: c.execute('INSERT INTO applications(id,'+','.join(fields)+',updated_at) VALUES ('+','.join('?' for _ in range(len(fields)+2))+')',(rid,*vals,ts))
-        return dict(c.execute('SELECT * FROM applications WHERE id=?',(rid,)).fetchone())
+            c.execute('UPDATE applications_v3 SET '+','.join(k+'=?' for k in fields)+', updated_at=?, revision=revision+1, auto_updated_at=NULL WHERE user_token=? AND id=?',(*vals,ts,uid,rid))
+        else:
+            if c.execute('SELECT count(*) FROM applications_v3 WHERE user_token=?',(uid,)).fetchone()[0]>=500: fail(429,'저장 한도에 도달했습니다.')
+            c.execute('INSERT INTO applications_v3(user_token,id,'+','.join(fields)+',updated_at) VALUES ('+','.join('?' for _ in range(len(fields)+3))+')',(uid,rid,*vals,ts))
+        return public_row(c.execute('SELECT * FROM applications_v3 WHERE user_token=? AND id=?',(uid,rid)).fetchone())
 
-@app.post('/api/applications',dependencies=[Depends(owner)])
-def create_app(body: Mutation):
+@app.post('/api/applications')
+def create_app(body: Mutation,uid: str=Depends(user)):
     if body.expected_revision!=0: fail(400,'새 기록의 revision은 0이어야 합니다.')
-    return write_app(body)
+    quota(uid,'create',500,3000)
+    return write_app(body,uid)
 
-@app.put('/api/applications/{id}',dependencies=[Depends(owner)])
-def update_app(id: str,body: Mutation): return write_app(body,id)
+@app.put('/api/applications/{id}')
+def update_app(id: str,body: Mutation,uid: str=Depends(user)): return write_app(body,uid,id)
 
-@app.delete('/api/applications/{id}',dependencies=[Depends(owner)])
-def delete_app(id: str, if_match: int = Header(alias='If-Match')):
+@app.delete('/api/applications/{id}')
+def delete_app(id: str, if_match: int=Header(alias='If-Match'),uid: str=Depends(user)):
     with db() as c:
-        res=c.execute('UPDATE applications SET deleted=1, revision=revision+1, updated_at=?, auto_updated_at=NULL WHERE id=? AND revision=? AND deleted=0',(now(),id,if_match))
+        res=c.execute('UPDATE applications_v3 SET deleted=1, revision=revision+1, updated_at=?, auto_updated_at=NULL WHERE user_token=? AND id=? AND revision=? AND deleted=0',(now(),uid,id,if_match))
         if not res.rowcount: fail(409,'기록이 변경되었거나 이미 삭제되었습니다.')
         return {'ok':True}
 
-@app.get('/api/sync-mail',dependencies=[Depends(owner)])
-def mail_state():
-    with db() as c: return {'enabled':MAIL_ON,'running':MAIL_LOCK.locked(),'last_sync_at':read_stamp(c,'last_sync_at'),'stats':json.loads(read_stamp(c,'last_sync_stats') or '{}'),'candidates':[{'id':r['id'],**json.loads(r['data'])} for r in c.execute('SELECT * FROM mail_candidates ORDER BY created_at DESC LIMIT 100')]}
+@app.get('/api/mail-connection')
+def connection_state(uid: str=Depends(user)):
+    with db() as c:
+        row=c.execute('SELECT provider,address,connected_at FROM mail_connections WHERE user_token=?',(uid,)).fetchone()
+    return {'connected':bool(row),'connection':dict(row) if row else None}
 
-@app.post('/api/sync-mail',dependencies=[Depends(owner)])
-def mail_sync(): return {'ok':True,**sync_mail()}
+@app.post('/api/mail-connection')
+def connect_mail(body: MailConnection,uid: str=Depends(user)):
+    provider,address,host=resolve_mail(body.provider,body.address)
+    encrypted=cipher().encrypt(body.password.encode())
+    quota(uid,'connect',5,30)
+    if not MAIL_LOCK.acquire(blocking=False): fail(409,'메일 동기화 진행 중입니다.')
+    try:
+        try:
+            with imaplib.IMAP4_SSL(host,993,ssl_context=ssl.create_default_context(),timeout=15) as m:
+                m.login(address,body.password)
+                if m.select('INBOX',readonly=True)[0]!='OK': fail(502,'받은편지함을 열 수 없습니다.')
+        except (imaplib.IMAP4.error,OSError): fail(502,'메일 연결 실패 · IMAP 허용 및 앱 비밀번호를 확인하세요.')
+        with db() as c:
+            c.execute('DELETE FROM processed_mails_v3 WHERE user_token=?',(uid,))
+            c.execute('DELETE FROM mail_candidates_v3 WHERE user_token=?',(uid,))
+            c.execute('INSERT OR REPLACE INTO mail_connections VALUES (?,?,?,?,?,NULL,NULL)',(uid,provider,address,encrypted,now()))
+        return {'connected':True,'provider':provider,'address':address}
+    finally: MAIL_LOCK.release()
 
-@app.delete('/api/mail-candidates/{id}',dependencies=[Depends(owner)])
-def remove_candidate(id: str):
-    with db() as c: c.execute('DELETE FROM mail_candidates WHERE id=?',(id,))
+@app.delete('/api/mail-connection')
+def disconnect_mail(uid: str=Depends(user)):
+    if not MAIL_LOCK.acquire(blocking=False): fail(409,'동기화가 끝난 뒤 다시 시도하세요.')
+    try:
+        with db() as c:
+            c.execute('DELETE FROM mail_connections WHERE user_token=?',(uid,))
+            c.execute('DELETE FROM processed_mails_v3 WHERE user_token=?',(uid,))
+            c.execute('DELETE FROM mail_candidates_v3 WHERE user_token=?',(uid,))
+        return {'connected':False}
+    finally: MAIL_LOCK.release()
+
+@app.get('/api/sync-mail')
+def mail_state(uid: str=Depends(user)):
+    with db() as c:
+        row=c.execute('SELECT provider,address,last_sync_at,stats FROM mail_connections WHERE user_token=?',(uid,)).fetchone()
+        return {'enabled':bool(row),'connection':{'provider':row['provider'],'address':row['address']} if row else None,
+                'last_sync_at':row['last_sync_at'] if row else None,'stats':json.loads(row['stats'] or '{}') if row else {},
+                'candidates':[{'id':r['id'],**json.loads(r['data'])} for r in c.execute('SELECT * FROM mail_candidates_v3 WHERE user_token=? ORDER BY created_at DESC LIMIT 100',(uid,))]}
+
+@app.post('/api/sync-mail')
+def mail_sync(uid: str=Depends(user)): return {'ok':True,**sync_mail(uid)}
+
+@app.delete('/api/mail-candidates/{id}')
+def remove_candidate(id: str,uid: str=Depends(user)):
+    with db() as c: c.execute('DELETE FROM mail_candidates_v3 WHERE user_token=? AND id=?',(uid,id))
     return {'ok':True}
 
 ASSETS={'/':'index.html','/index.html':'index.html','/campus.js':'campus.js','/campus-sources.json':'campus-sources.json','/campus-notices.json':'campus-notices.json','/discovery.js':'discovery.js','/importer.min.js':'importer.min.js','/opportunities.json':'opportunities.json','/preview/public-notices.json':'preview/public-notices.json','/api-config.js':'api-config.js','/agent-client.js':'agent-client.js','/official-verified.json':'official-verified.json'}
